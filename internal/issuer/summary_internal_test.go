@@ -1,6 +1,7 @@
 package issuer
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -104,5 +105,48 @@ func TestCurrentSignatureReadsLowercaseI1(t *testing.T) {
 	s := New(iface, "", runtime.NewFake(""))
 	if got := s.currentSignature(); got != "<b 0x0100000100000000>" {
 		t.Fatalf("currentSignature ignored lowercase i1: %q", got)
+	}
+}
+
+func TestSummarizeDPIWarnings(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	healthy := summarize(now, "awg3", runtime.DumpDevice{ListenPort: 3478}, "1280", []PeerStat{
+		{Name: "p1", Enabled: true, LastHandshake: now.Unix(), TxBytes: 100, RxBytes: 50},
+		{Name: "off", Enabled: false, LastHandshake: 0, TxBytes: 100, RxBytes: 0},
+	})
+	if len(healthy.DPIWarnings) != 0 {
+		t.Fatalf("unexpected DPIWarnings on healthy interface: %q", healthy.DPIWarnings)
+	}
+
+	singleNever := summarize(now, "awg3", runtime.DumpDevice{ListenPort: 3478}, "1280", []PeerStat{
+		{Name: "p1", Enabled: true, LastHandshake: 0},
+	})
+	if len(singleNever.DPIWarnings) != 0 {
+		t.Fatalf("single never-connected peer must not trigger mass-failure warning: %q", singleNever.DPIWarnings)
+	}
+
+	port51820 := summarize(now, "awg3", runtime.DumpDevice{ListenPort: 51820}, "1280", []PeerStat{
+		{Name: "p1", Enabled: true, LastHandshake: now.Unix(), TxBytes: 50, RxBytes: 0},
+		{Name: "p2", Enabled: true, LastHandshake: now.Unix(), TxBytes: 50, RxBytes: 50},
+	})
+	joined := strings.Join(port51820.DPIWarnings, "\n")
+	if !strings.Contains(joined, "51820") || !strings.Contains(joined, "Односторонний трафик") || !strings.Contains(joined, "p1") {
+		t.Fatalf("expected 51820 and one-way traffic warnings, got %q", port51820.DPIWarnings)
+	}
+
+	allNever := summarize(now, "awg3", runtime.DumpDevice{ListenPort: 443}, "1280", []PeerStat{
+		{Name: "p1", Enabled: true, LastHandshake: 0},
+		{Name: "p2", Enabled: true, LastHandshake: 0},
+	})
+	if len(allNever.DPIWarnings) != 1 || !strings.Contains(allNever.DPIWarnings[0], "ни разу не завершил") {
+		t.Fatalf("expected mass-never warning, got %q", allNever.DPIWarnings)
+	}
+
+	allStale := summarize(now, "awg3", runtime.DumpDevice{ListenPort: 443}, "1280", []PeerStat{
+		{Name: "p1", Enabled: true, LastHandshake: now.Add(-25 * time.Hour).Unix(), TxBytes: 10, RxBytes: 10},
+		{Name: "p2", Enabled: true, LastHandshake: now.Add(-30 * time.Hour).Unix(), TxBytes: 10, RxBytes: 10},
+	})
+	if len(allStale.DPIWarnings) != 1 || !strings.Contains(allStale.DPIWarnings[0], "дольше суток") {
+		t.Fatalf("expected mass-stale warning, got %q", allStale.DPIWarnings)
 	}
 }

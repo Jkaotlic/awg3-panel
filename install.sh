@@ -22,7 +22,7 @@ ok() { printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
 warn() { printf '  %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 usage() {
   printf 'Мастер установки: sudo bash install.sh\n'
-  printf 'Для автоматизации: sudo bash install.sh --endpoint IPV4 [--version vX.Y.Z] [--dry-run] [--subnet CIDR] [--egress IFACE] [--dns IP,IP]\n'
+  printf 'Для автоматизации: sudo bash install.sh --endpoint IPV4 [--version vX.Y.Z] [--dry-run] [--subnet CIDR] [--egress IFACE] [--dns IP,IP] [--port-hop START-END]\n'
   printf 'Target: fresh Ubuntu 24.04 / Debian 13, amd64, systemd and TUN. Existing installations are not upgraded.\n'
 }
 while (($#)); do
@@ -30,7 +30,7 @@ while (($#)); do
     --help|-h) usage; exit 0 ;;
     --version) (($#>=2)) || fail '--version requires a release tag'; RELEASE=$2; shift 2 ;;
     --dry-run) DRY=1; args+=("$1"); shift ;;
-    --endpoint|--subnet|--egress|--dns)
+    --endpoint|--subnet|--egress|--dns|--port-hop)
       (($#>=2)) && [[ -n "$2" ]] || fail "missing value: $1"
       case "$1" in
         --endpoint) ENDPOINT=$2 ;;

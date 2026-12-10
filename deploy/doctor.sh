@@ -21,5 +21,10 @@ for tuple in 'filter INPUT AWG3P_IN' 'filter FORWARD AWG3P_FWD' 'nat POSTROUTING
   iptables -w 10 -t "$table" -S "$parent" | grep -Eq -- "-j ${chain}( |$)" || { printf 'FAIL: missing jump %s -> %s\n' "$parent" "$chain" >&2; exit 1; }
 done
 iptables -w 10 -t nat -C AWG3P_NAT -s "$AWG_NETWORK" -o "$AWG_EGRESS" -j MASQUERADE
+if [[ -n "${AWG_PORT_HOP:-}" ]]; then
+  hop_colon=${AWG_PORT_HOP/-/:}
+  iptables -w 10 -t nat -S PREROUTING | grep -Eq -- "-j AWG3P_HOP( |$)" || { printf 'FAIL: missing jump PREROUTING -> AWG3P_HOP\n' >&2; exit 1; }
+  iptables -w 10 -t nat -C AWG3P_HOP -i "$AWG_EGRESS" -p udp --dport "$hop_colon" -j REDIRECT --to-ports 3478 || { printf 'FAIL: missing port-hop redirect %s\n' "$AWG_PORT_HOP" >&2; exit 1; }
+fi
 printf 'OK: userspace AWG, UDP3478, MTU1280, forwarding, scoped NAT, VPN-only panel HTTP401.\n'
 printf 'External client/ISP, DNS, IPv6 and provider firewall still require verification.\n'

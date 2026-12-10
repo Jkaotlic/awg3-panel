@@ -21,7 +21,7 @@ owned() {
 }
 check_chains() {
   local table name
-  for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'mangle AWG3P_MSS'; do
+  for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'nat AWG3P_HOP' 'mangle AWG3P_MSS'; do
     read -r table name <<< "$pair"
     if iptables -w 10 -t "$table" -nL "$name" >/dev/null 2>&1; then
       owned && iptables -w 10 -t "$table" -C "$name" -m comment --comment "$TAG" 2>/dev/null || fail 'firewall chain lacks current ownership proof'
@@ -65,7 +65,7 @@ case "${1:-}" in
     # Each active period gets a boot-specific token, also present in every
     # chain. A stale file alone never authorizes adoption or deletion.
     if ! owned; then
-      for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'mangle AWG3P_MSS'; do
+      for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'nat AWG3P_HOP' 'mangle AWG3P_MSS'; do
         read -r table name <<< "$pair"
         if iptables -w 10 -t "$table" -nL "$name" >/dev/null 2>&1; then fail 'firewall namespace appeared during startup'; fi
       done
@@ -92,6 +92,13 @@ case "${1:-}" in
     jump filter INPUT AWG3P_IN
     jump filter FORWARD AWG3P_FWD
     jump nat POSTROUTING AWG3P_NAT
+    if [[ -n "${AWG_PORT_HOP:-}" ]]; then
+      [[ "$AWG_PORT_HOP" =~ ^[0-9]+-[0-9]+$ ]] || fail 'invalid AWG_PORT_HOP'
+      hop_colon=${AWG_PORT_HOP/-/:}
+      chain nat AWG3P_HOP
+      rule nat AWG3P_HOP -i "$AWG_EGRESS" -p udp --dport "$hop_colon" -j REDIRECT --to-ports 3478
+      jump nat PREROUTING AWG3P_HOP
+    fi
     jump mangle FORWARD AWG3P_MSS
     # Do not reset other sysctls or disable IPv6. Only this network namespace's
     # forwarding flag is required; stop deliberately does not turn it off.
@@ -101,7 +108,7 @@ case "${1:-}" in
   down)
     check_chains
     if ! owned; then rm -f -- "$STATE/network.owned"; exit 0; fi
-    for tuple in 'filter INPUT AWG3P_IN' 'filter FORWARD AWG3P_FWD' 'nat POSTROUTING AWG3P_NAT' 'mangle FORWARD AWG3P_MSS'; do
+    for tuple in 'filter INPUT AWG3P_IN' 'filter FORWARD AWG3P_FWD' 'nat POSTROUTING AWG3P_NAT' 'nat PREROUTING AWG3P_HOP' 'mangle FORWARD AWG3P_MSS'; do
       read -r table parent name <<< "$tuple"
       while iptables -w 10 -t "$table" -C "$parent" -m comment --comment "$TAG" -j "$name" 2>/dev/null; do iptables -w 10 -t "$table" -D "$parent" -m comment --comment "$TAG" -j "$name"; done
       if iptables -w 10 -t "$table" -nL "$name" >/dev/null 2>&1; then

@@ -29,6 +29,10 @@ async function loadDefaultsTab() {
     f.jmax.value = d.jmax;
     f.extra.value = Object.entries(d.extra || {}).map(([k, v]) => k + " = " + v).join("\n");
     document.getElementById("defaultsi1profile").value = "";
+    const defPreset = document.getElementById("defaultsi1preset");
+    if (defPreset) defPreset.value = "default";
+    const defMulti = document.getElementById("defaultsi1multi");
+    if (defMulti) defMulti.checked = true;
     errEl.textContent = "";
     f.inert = false;
     save.disabled = false;
@@ -86,4 +90,9 @@ document.getElementById("defaultsform").addEventListener("submit", async e => {
 document.getElementById("defaultsback").onclick = () => selectTab("peers");
 document.getElementById("defaultsgenjitter").onclick = () => fillJitter(document.getElementById("defaultsform"));
 document.getElementById("defaultsgeni1").onclick = () =>
-  fillI1(document.getElementById("defaultsform"), document.getElementById("defaultsi1profile"));
+  fillI1(
+    document.getElementById("defaultsform"),
+    document.getElementById("defaultsi1profile"),
+    document.getElementById("defaultsi1preset"),
+    document.getElementById("defaultsi1multi"),
+  );

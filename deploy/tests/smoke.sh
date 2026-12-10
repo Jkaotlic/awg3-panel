@@ -72,6 +72,8 @@ systemctl stop firewalld.service
 rm /run/systemd/system/firewalld.service
 systemctl daemon-reload
 expect_fail bash "$BASE/install.sh" --endpoint 172.30.1.1 --egress missing-wan --dry-run
+expect_fail bash "$BASE/install.sh" "${args[@]}" --port-hop 3400-3500 --dry-run
+bash "$BASE/install.sh" "${args[@]}" --port-hop 20000-25000 --dry-run
 bash "$BASE/install.sh" "${args[@]}" --dry-run
 [[ ! -e /etc/awg3panel && ! -e /var/lib/awg3panel-bootstrap && ! -e /run/awg3panel-install.lock ]] || fail 'dry-run wrote installation files'
 [[ $(sha256sum /var/lib/dpkg/status) == "$before" ]] || fail 'dry-run changed packages'
@@ -173,7 +175,7 @@ cp /tmp/awg3-rollback-owner /var/lib/awg3panel-bootstrap/network.owned
 bash "$BASE/deploy/rollback.sh" --apply
 for table in filter nat mangle; do
   rules=$(iptables -w 10 -t "$table" -S)
-  if grep -Eq '(^-N | -(j|g) )AWG3P_(IN|FWD|NAT|MSS)$' <<< "$rules"; then
+  if grep -Eq '(^-N | -(j|g) )AWG3P_(IN|FWD|NAT|MSS|HOP)$' <<< "$rules"; then
     fail "rollback left a chain or jump in $table"
   fi
 done

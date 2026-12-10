@@ -75,9 +75,9 @@
   .keybox { display:inline-flex; align-items:center; gap:5px; }
   .copykey { border:0; padding:0 5px; min-height:24px; color:var(--accent); background:transparent; }
   .copykey.ok { color:var(--ok); }
-  #srvline:empty, #kpis:empty, #mimicrywarn:empty, #ifacewarn:empty,
+  #srvline:empty, #kpis:empty, #mimicrywarn:empty, #ifacewarn:empty, #dpiwarn:empty,
   .form-error:empty, #edittunestatus:empty { display:none; }
-  #mimicrywarn, #ifacewarn, #pending.warn {
+  #mimicrywarn, #ifacewarn, #dpiwarn, #pending.warn {
     margin:0 0 12px; padding:11px 14px; border:1px solid var(--warn-border);
     border-inline-start-width:4px; border-radius:7px; background:var(--warn-bg);
     color:var(--warn); font-size:14px; overflow-wrap:anywhere; white-space:pre-line;
@@ -190,7 +190,8 @@
   input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
   textarea { resize:vertical; }
   .i1-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .i1-row select { flex:1 1 175px; }
+  .i1-row select { flex:1 1 155px; }
+  .i1-multi { display:flex !important; align-items:center; gap:7px; margin-top:4px; font-size:13px; color:var(--dim); }
   fieldset { border:1px solid var(--line); border-radius:9px; padding:11px 14px 14px; margin:0; }
   legend { color:var(--fg); padding:0 6px; font-size:14px; font-weight:700; }
   .form-fields, .settings-card { display:grid; align-content:start; gap:11px; }

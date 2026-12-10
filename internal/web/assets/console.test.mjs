@@ -46,7 +46,7 @@ function loadConsole(hash = "#a") {
     getElementById(id) {
       if (!elements.has(id)) {
         const element = {
-          textContent: "", value: "", dataset: {}, style: {}, children: [], attributes: {},
+          id, textContent: "", value: "", dataset: {}, style: {}, children: [], attributes: {},
           classList: makeClassList(),
           append(...nodes) { this.children.push(...nodes); },
           replaceChildren(...nodes) { this.children = nodes; },
@@ -656,4 +656,35 @@ test("clicking peer IP and copyifacei1 copy expected strings via clipboard", asy
   app.document.getElementById("ifacei1").textContent = "I1 = <r 4>";
   await app.document.getElementById("copyifacei1").onclick();
   assert.deepEqual(copied, ["10.0.0.2/32", "I1 = <r 4>"]);
+});
+
+test("fillI1 multi-packet with ru_whitelist replaces I1-I5 and checks editexactcps", async () => {
+  const app = loadConsole();
+  const form = app.document.getElementById("editform");
+  form.extra.value = "I1 = old1\nI2 = old2\nMTU = 1280";
+  app.document.getElementById("editi1profile").value = "dtls";
+  app.document.getElementById("editi1preset").value = "ru_whitelist";
+  app.document.getElementById("editi1multi").checked = true;
+  app.document.getElementById("editexactcps").checked = false;
+
+  const generating = app.document.getElementById("editgeni1").onclick();
+  const req = app.requests.find(r => r.url === "/api/ifaces/a/generate/signature");
+  assert.deepEqual(JSON.parse(req.options.body), { profile: "dtls", host_preset: "ru_whitelist", multi: true });
+  app.reply("/api/ifaces/a/generate/signature", {
+    profile: "dtls", domain: "gosuslugi.ru", i1: "<r 2>", cps: ["<r 2>", "<t><c>", "", "", ""],
+  });
+  await generating;
+  assert.equal(form.extra.value, "MTU = 1280\nI1 = <r 2>\nI2 = <t><c>");
+  assert.equal(app.document.getElementById("editexactcps").checked, true);
+});
+
+test("dpi_warnings from summary render into #dpiwarn and clear on interface switch", async () => {
+  const app = loadConsole();
+  app.reply("/api/ifaces/a/summary", {
+    interface: "a", listen_port: 51820, dpi_warnings: ["Порт 51820 часто фильтруется ТСПУ"],
+  });
+  await new Promise(setImmediate);
+  assert.match(app.document.getElementById("dpiwarn").textContent, /Диагностика сети: Порт 51820/);
+  app.run('switchIface("b")');
+  assert.equal(app.document.getElementById("dpiwarn").textContent, "");
 });

@@ -42,6 +42,7 @@ func run(args []string, out io.Writer) error {
 	f.StringVar(&o.Subnet, "subnet", "10.66.0.1/24", "private IPv4 subnet, first host")
 	f.StringVar(&o.Egress, "egress", "", "WAN interface")
 	f.StringVar(&o.DNS, "dns", "", "optional client DNS IP addresses, comma separated")
+	f.StringVar(&o.PortHop, "port-hop", "", "optional UDP port-hopping range START-END redirected to 3478")
 	f.BoolVar(&o.DryRun, "dry-run", false, "inspect only; do not create files or keys")
 	if err := f.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

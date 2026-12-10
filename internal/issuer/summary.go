@@ -2,6 +2,7 @@ package issuer
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Jkaotlic/awg3-panel/internal/runtime"
@@ -59,6 +60,9 @@ type IfaceSummary struct {
 	// (interfaceWarnings, спека 2026-10-29, раздел 3). Только чтение:
 	// панель [Interface] не правит (правило 2), оператор чинит руками.
 	ConfigWarnings []string `json:"config_warnings,omitempty"`
+	// DPIWarnings — сигналы деградации и характерные признаки фильтрации ТСПУ/DPI
+	// (порт 51820, односторонний трафик, массовый отвал рукопожатий).
+	DPIWarnings []string `json:"dpi_warnings,omitempty"`
 }
 
 // summarize — вся арифметика сводки в одном месте, с временем параметром.
@@ -88,11 +92,17 @@ func summarize(now time.Time, iface string, dev runtime.DumpDevice, mtu string, 
 	}
 	onlineFrom := now.Add(-OnlineWindow).Unix()
 	staleBefore := now.Add(-StaleAfter).Unix()
+	enabledCount := 0
+	var oneWay []string
 	for _, p := range peers {
 		s.RxBytes += p.RxBytes
 		s.TxBytes += p.TxBytes
 		if !p.Enabled {
 			continue
+		}
+		enabledCount++
+		if (p.TxBytes > 0 && p.RxBytes == 0) || (p.RxBytes > 0 && p.TxBytes == 0) {
+			oneWay = append(oneWay, p.Name)
 		}
 		if p.LastHandshake > s.LastHandshake {
 			s.LastHandshake = p.LastHandshake
@@ -105,6 +115,33 @@ func summarize(now time.Time, iface string, dev runtime.DumpDevice, mtu string, 
 			s.PeersOnline++
 		case p.LastHandshake < staleBefore:
 			s.PeersStale++
+		}
+	}
+	if dev.ListenPort == 51820 {
+		s.DPIWarnings = append(s.DPIWarnings,
+			"Порт 51820 (стандартный WireGuard) часто фильтруется ТСПУ/DPI — рекомендуется порт маскируемого протокола (443, 3478, 53)")
+	}
+	if len(oneWay) > 0 {
+		shown := oneWay
+		suffix := ""
+		if len(shown) > 3 {
+			shown = shown[:3]
+			suffix = ", …"
+		}
+		s.DPIWarnings = append(s.DPIWarnings, fmt.Sprintf(
+			"Односторонний трафик у %d пир(ов) (%s%s) — возможна фильтрация UDP или блокировка ТСПУ/NAT",
+			len(oneWay), strings.Join(shown, ", "), suffix))
+	}
+	if enabledCount >= 2 && s.PeersOnline == 0 {
+		switch {
+		case s.PeersNever == enabledCount:
+			s.DPIWarnings = append(s.DPIWarnings, fmt.Sprintf(
+				"Ни один из %d включённых пиров ни разу не завершил рукопожатие — проверьте порт провайдера, параметры обфускации и возможную блокировку ТСПУ",
+				enabledCount))
+		case s.PeersStale == enabledCount:
+			s.DPIWarnings = append(s.DPIWarnings, fmt.Sprintf(
+				"Все %d включённых пиров без связи дольше суток — проверьте доступность сервера и возможную блокировку IP/порта",
+				enabledCount))
 		}
 	}
 	return s

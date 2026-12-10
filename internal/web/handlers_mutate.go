@@ -438,12 +438,12 @@ func (s *Server) handleGenerateJitter(w http.ResponseWriter, r *http.Request) {
 // она сознательно регистрозависима — приведение регистра объявлено делом
 // HTTP-границы, а не типа. Поэтому "QUIC" в запросе обязано сработать так
 // же, как "quic".
-func parseExplicitProfile(raw string) (p issuer.MimicryProfile, has bool, err error) {
+func parseProfileWith(raw string, check func(string) (issuer.MimicryProfile, bool)) (p issuer.MimicryProfile, has bool, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", false, nil
 	}
-	p, ok := issuer.ValidProfile(strings.ToLower(raw))
+	p, ok := check(strings.ToLower(raw))
 	if !ok {
 		return "", false, fmt.Errorf("%w: неизвестный профиль мимикрии %q — профили и порты: %s",
 			issuer.ErrInvalidInput, raw, issuer.ProfilePortHints())
@@ -451,27 +451,40 @@ func parseExplicitProfile(raw string) (p issuer.MimicryProfile, has bool, err er
 	return p, true, nil
 }
 
-// decodeSignatureProfileBody читает необязательное тело
-// {"profile":"quic|dns|stun|sip"} маршрута generate/signature. Отсутствие тела
-// ЦЕЛИКОМ (io.EOF от пустого r.Body — так шлёт панель, когда оператор не
-// выбрал профиль сам) — НЕ ошибка: раздел 5.5 спеки прямо делает тело
-// необязательным. Ошибкой остаётся тело, которое есть, но не разбирается
-// как JSON.
-func decodeSignatureProfileBody(w http.ResponseWriter, r *http.Request) (string, bool) {
-	var body struct {
-		Profile string `json:"profile"`
-	}
-	if err := decodeJSONObject(w, r, 256, &body); err != nil {
-		if errors.Is(err, io.EOF) {
-			return "", true
-		}
-		writeJSONRequestError(w, err)
-		return "", false
-	}
-	return body.Profile, true
+func parseExplicitProfile(raw string) (p issuer.MimicryProfile, has bool, err error) {
+	return parseProfileWith(raw, issuer.ValidProfile)
 }
 
-// handleGenerateSignature выдаёт готовый сигнатурный пакет (поле I1) и, как
+func parseSignatureProfile(raw string) (p issuer.MimicryProfile, has bool, err error) {
+	return parseProfileWith(raw, issuer.ValidSignatureProfile)
+}
+
+type signatureRequest struct {
+	Profile    string `json:"profile"`
+	HostPreset string `json:"host_preset"`
+	Domains    string `json:"domains"`
+	Multi      bool   `json:"multi"`
+}
+
+// decodeSignatureProfileBody читает необязательное тело
+// {"profile":"quic|dns|stun|sip|dtls","host_preset":...,"multi":...} маршрута
+// generate/signature. Отсутствие тела ЦЕЛИКОМ (io.EOF от пустого r.Body — так
+// шлёт панель, когда оператор не выбрал профиль сам) — НЕ ошибка: раздел 5.5
+// спеки прямо делает тело необязательным. Ошибкой остаётся тело, которое
+// есть, но не разбирается как JSON.
+func decodeSignatureProfileBody(w http.ResponseWriter, r *http.Request) (signatureRequest, bool) {
+	var body signatureRequest
+	if err := decodeJSONObject(w, r, 1024, &body); err != nil {
+		if errors.Is(err, io.EOF) {
+			return signatureRequest{}, true
+		}
+		writeJSONRequestError(w, err)
+		return signatureRequest{}, false
+	}
+	return body, true
+}
+
+// handleGenerateSignature выдаёт готовый сигнатурный пакет (поле I1 или набор I1–I5) и, как
 // и handleGenerateJitter рядом, ничего не пишет ни в defaults.json, ни в
 // оверрайды пира — сохранение остаётся отдельным явным действием оператора.
 //
@@ -484,9 +497,9 @@ func decodeSignatureProfileBody(w http.ResponseWriter, r *http.Request) (string,
 // порту, для которого он не предназначен, не прячет туннель, а выделяет
 // его (раздел 1 спеки).
 //
-// Поле I1 ОДНОСТОРОННЕЕ: README amneziawg-go говорит «no need to specify it
+// Поле I1–I5 ОДНОСТОРОННЕЕ: README amneziawg-go говорит «no need to specify it
 // on both sides». В отличие от S/H-параметров и ключа защиты заголовка,
-// которые двусторонние и требуют синхронной правки сервера, I1 можно выдать
+// которые двусторонние и требуют синхронной правки сервера, I1–I5 можно выдать
 // клиенту уже РАБОТАЮЩЕГО интерфейса, ничего не трогая на сервере и никого
 // не отключая, — поэтому маршрут и кнопка имеют смысл не только для нового
 // интерфейса, но и для awg3/awg31 в боевой эксплуатации.
@@ -494,11 +507,11 @@ func (s *Server) handleGenerateSignature(w http.ResponseWriter, r *http.Request)
 	if _, ok := s.mutatorFor(w, r); !ok {
 		return
 	}
-	raw, ok := decodeSignatureProfileBody(w, r)
+	req, ok := decodeSignatureProfileBody(w, r)
 	if !ok {
 		return
 	}
-	profile, has, err := parseExplicitProfile(raw)
+	profile, has, err := parseSignatureProfile(req.Profile)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -521,12 +534,21 @@ func (s *Server) handleGenerateSignature(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	i1, err := issuer.GenerateSignatureFor(rand.Reader, profile)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+	if !req.Multi && strings.TrimSpace(req.HostPreset) == "" && strings.TrimSpace(req.Domains) == "" {
+		i1, err := issuer.GenerateSignatureFor(rand.Reader, profile)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"i1": i1, "profile": profile})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"i1": i1, "profile": profile})
+	res, err := issuer.GenerateCPS(profile, req.HostPreset, req.Domains)
+	if err != nil {
+		writeError(w, statusFor(err), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleGenerateInterfaceParams печатает комплект параметров обфускации для

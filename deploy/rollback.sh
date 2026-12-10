@@ -29,7 +29,7 @@ firewall_state() {
   local remaining=0
   for table in filter nat mangle; do
     rules=$(iptables -w 10 -t "$table" -S) || return 2
-    if grep -Eq '(^-N | -(j|g) )AWG3P_(IN|FWD|NAT|MSS)$' <<< "$rules"; then
+    if grep -Eq '(^-N | -(j|g) )AWG3P_(IN|FWD|NAT|MSS|HOP)$' <<< "$rules"; then
       remaining=1
     fi
   done

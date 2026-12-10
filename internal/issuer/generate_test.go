@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -1157,5 +1158,34 @@ func TestSIPSignatureDatagram(t *testing.T) {
 	second, _ := personalSignature("second", "public-second", "", 5060)
 	if first != repeated || first == second {
 		t.Fatal("personalized SIP must be stable for one peer and vary between peers")
+	}
+}
+
+func TestValidProfileDTLSAndGenerateCPS(t *testing.T) {
+	if p, ok := ValidProfile("dtls"); ok || p != "" {
+		t.Fatalf("ValidProfile(dtls) = (%q, %v), want (\"\", false)", p, ok)
+	}
+	if p, ok := ValidSignatureProfile("dtls"); !ok || p != MimicryDTLS {
+		t.Fatalf("ValidSignatureProfile(dtls) = (%q, %v), want (dtls, true)", p, ok)
+	}
+	if p, ok := ProfileForPort(443); !ok || p != MimicryQUIC {
+		t.Fatalf("ProfileForPort(443) = (%q, %v), want (quic, true)", p, ok)
+	}
+	res, err := GenerateCPS(MimicryQUIC, "ru_whitelist", "")
+	if err != nil {
+		t.Fatalf("GenerateCPS(quic, ru_whitelist): %v", err)
+	}
+	if res.Profile != string(MimicryQUIC) || res.Domain == "" || res.I1 == "" || res.CPS[0] != res.I1 {
+		t.Fatalf("unexpected quic CPSResult: %+v", res)
+	}
+	dtlsRes, err := GenerateCPS(MimicryDTLS, "default", "")
+	if err != nil {
+		t.Fatalf("GenerateCPS(dtls): %v", err)
+	}
+	if dtlsRes.Profile != string(MimicryDTLS) || dtlsRes.I1 == "" || dtlsRes.CPS[0] != dtlsRes.I1 {
+		t.Fatalf("unexpected dtls CPSResult: %+v", dtlsRes)
+	}
+	if _, err := GenerateCPS(MimicrySTUN, "bad_preset", ""); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid host preset, got %v", err)
 	}
 }

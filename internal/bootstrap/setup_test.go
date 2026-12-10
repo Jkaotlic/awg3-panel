@@ -275,3 +275,36 @@ func TestPrepareDryRunChecksPrivatePermissionsOnExistingFiles(t *testing.T) {
 		t.Fatal("DryRun accepted world-readable secret file (0644)")
 	}
 }
+
+func TestPreparePortHopValidationAndEnv(t *testing.T) {
+	for _, bad := range []string{"bad", "80-90", "25000-20000", "3400-3500", "10000-40000", "65000-70000", "20000-25000;reboot"} {
+		o := setupOptions(t)
+		o.PortHop = bad
+		if _, err := Prepare(o, rand.Reader); err == nil {
+			t.Fatalf("accepted invalid PortHop %q", bad)
+		}
+	}
+
+	o := setupOptions(t)
+	o.PortHop = "20000-25000"
+	if _, err := Prepare(o, rand.Reader); err != nil {
+		t.Fatalf("Prepare with valid PortHop: %v", err)
+	}
+	rawEnv, err := os.ReadFile(target(o.Root, EnvironmentPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawEnv), "AWG_PORT_HOP='20000-25000'\n") {
+		t.Fatalf("bootstrap.env missing AWG_PORT_HOP: %s", rawEnv)
+	}
+	if err := Verify(o.Root); err != nil {
+		t.Fatalf("Verify with PortHop: %v", err)
+	}
+	if _, err := Prepare(o, rand.Reader); err != nil {
+		t.Fatalf("repeat Prepare with same PortHop: %v", err)
+	}
+	o.PortHop = "20000-26000"
+	if _, err := Prepare(o, rand.Reader); err == nil {
+		t.Fatal("accepted changed PortHop on repeat Prepare")
+	}
+}

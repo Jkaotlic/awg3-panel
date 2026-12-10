@@ -236,6 +236,7 @@ async function refreshSummary() {
     renderKPIs(s);
     renderMimicryWarn(s);
     renderIfaceWarn(s);
+    renderDPIWarn(s);
   } catch (e) {
     if (selection !== state.selection || request < state.summaryApplied) return;
     state.summaryApplied = request;
@@ -245,8 +246,9 @@ async function refreshSummary() {
 }
 
 function clearSummary() {
-  for (const id of ["srvline", "kpis", "mimicrywarn", "ifacewarn"]) {
-    document.getElementById(id).textContent = "";
+  for (const id of ["srvline", "kpis", "mimicrywarn", "ifacewarn", "dpiwarn"]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "";
   }
 }
 
@@ -266,6 +268,13 @@ function renderIfaceWarn(s) {
   const w = s.config_warnings || [];
   document.getElementById("ifacewarn").textContent =
     w.map(x => "Конфиг сервера: " + x).join("\n");
+}
+
+function renderDPIWarn(s) {
+  const el = document.getElementById("dpiwarn");
+  if (!el) return;
+  const w = s.dpi_warnings || [];
+  el.textContent = w.map(x => "Диагностика сети: " + x).join("\n");
 }
 
 

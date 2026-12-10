@@ -613,15 +613,45 @@ function setExtraLine(text, key, value) {
 // интерфейса, не трогая сервер и никого не отключая, — поэтому кнопка имеет
 // смысл в обеих формах, где стоит рядом с ней (модалка правки пира и
 // вкладка «Умолчания»).
-async function fillI1(form, profileSelect) {
+function setCPSLines(text, cps) {
+  const kept = text.split("\n").filter(line => {
+    if (!line.trim()) return false;
+    const i = line.indexOf("=");
+    if (i < 0) return true;
+    return !/^i[1-5]$/i.test(line.slice(0, i).trim());
+  });
+  cps.forEach((value, idx) => {
+    if (value) kept.push("I" + (idx + 1) + " = " + value);
+  });
+  return kept.join("\n");
+}
+
+async function fillI1(form, profileSelect, presetSelect, multiCheck) {
   const {selection} = state;
   const editID = form.dataset.id;
   try {
     const profile = profileSelect ? profileSelect.value : "";
-    const r = await api("POST", "/generate/signature", { profile });
+    const host_preset = presetSelect ? presetSelect.value : "";
+    const multi = multiCheck ? Boolean(multiCheck.checked) : false;
+    const body = (host_preset && host_preset !== "default") || multi
+      ? { profile, host_preset: host_preset || "default", multi }
+      : { profile };
+    const r = await api("POST", "/generate/signature", body);
     if (selection !== state.selection || editID !== form.dataset.id) return;
-    form.extra.value = setExtraLine(form.extra.value, "I1", r.i1);
-    showToast("I1 сгенерирован (" + r.profile + ") — не забудьте сохранить", "ok");
+    if (Array.isArray(r.cps) && r.cps.some(Boolean)) {
+      form.extra.value = setCPSLines(form.extra.value, r.cps);
+      if (form.id === "editform") {
+        const exact = document.getElementById("editexactcps");
+        if (exact) exact.checked = true;
+      }
+      const keys = r.cps.flatMap((v, idx) => v ? ["I" + (idx + 1)] : []);
+      const range = keys.length > 1 ? keys[0] + "–" + keys[keys.length - 1] : (keys[0] || "I1");
+      const meta = r.domain ? r.profile + ", " + r.domain : r.profile;
+      showToast(range + " сгенерированы (" + meta + ") — не забудьте сохранить", "ok");
+    } else {
+      form.extra.value = setExtraLine(form.extra.value, "I1", r.i1);
+      showToast("I1 сгенерирован (" + r.profile + ") — не забудьте сохранить", "ok");
+    }
   } catch (e) { showErr(e); }
 }
 
@@ -676,6 +706,10 @@ async function openEdit(id, fromConfig) {
     state.defaults = defaults;
     fillEditForm(p, defaults);
     document.getElementById("editi1profile").value = "";
+    const editPreset = document.getElementById("editi1preset");
+    if (editPreset) editPreset.value = "default";
+    const editMulti = document.getElementById("editi1multi");
+    if (editMulti) editMulti.checked = true;
     bindEditRecommendation(iface, () => editdlg.open && version === editDialogVersion && selection === state.selection);
     if (fromConfig) document.getElementById("qrdlg").close();
     editdlg.showModal();
@@ -809,4 +843,9 @@ document.getElementById("editrotate").onclick = async () => {
 
 document.getElementById("editgenjitter").onclick = () => fillJitter(document.getElementById("editform"));
 document.getElementById("editgeni1").onclick = () =>
-  fillI1(document.getElementById("editform"), document.getElementById("editi1profile"));
+  fillI1(
+    document.getElementById("editform"),
+    document.getElementById("editi1profile"),
+    document.getElementById("editi1preset"),
+    document.getElementById("editi1multi"),
+  );

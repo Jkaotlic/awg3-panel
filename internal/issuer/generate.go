@@ -414,6 +414,15 @@ func ValidProfile(s string) (MimicryProfile, bool) {
 	return p, true
 }
 
+// ValidSignatureProfile допускает явный выбор односторонних клиентских сигнатур,
+// включая DTLS (разделяющий порт 443 с QUIC), не меняя автоподбор legacy-профилей.
+func ValidSignatureProfile(s string) (MimicryProfile, bool) {
+	if MimicryProfile(s) == MimicryDTLS {
+		return MimicryDTLS, true
+	}
+	return ValidProfile(s)
+}
+
 // mimicryProfileOrder — фиксированный порядок вывода профилей в подсказках
 // и текстах ошибок (тот же порядок, в котором они перечислены в разделе 5.1
 // спеки 2026-08-25). Обход profilePort напрямую дал бы порядок, случайный
@@ -596,6 +605,51 @@ func randTags(n int) string {
 		n -= chunk
 	}
 	return sb.String()
+}
+
+// CPSResult — полный набор односторонних клиентских сигнатурных пакетов I1–I5
+// (с поддержкой динамических тегов, пула доменов и профиля DTLS).
+type CPSResult struct {
+	Profile string    `json:"profile"`
+	Domain  string    `json:"domain,omitempty"`
+	I1      string    `json:"i1"`
+	CPS     [5]string `json:"cps"`
+}
+
+// GenerateCPS формирует мультипакетную цепочку I1–I5 через warpsignature
+// с учётом выбранного профиля мимикрии, пула доменов и пользовательских доменов.
+func GenerateCPS(p MimicryProfile, hostPreset, domains string) (CPSResult, error) {
+	rawProfile := string(p)
+	if p == MimicryQUIC {
+		rawProfile = "quic_initial"
+	}
+	res, err := warpsignature.GenerateWithOptions(rawProfile, warpsignature.GenerateOptions{
+		HostPreset: hostPreset,
+		Domain:     domains,
+	})
+	if err != nil {
+		return CPSResult{}, fmt.Errorf("%w: параметры сигнатуры: %w", ErrInvalidInput, err)
+	}
+	cps := [5]string{res.Packets.I1, res.Packets.I2, res.Packets.I3, res.Packets.I4, res.Packets.I5}
+	extra := make(map[string]string, 5)
+	for i, pkt := range cps {
+		if pkt != "" {
+			extra[cpsKeys[i]] = pkt
+		}
+	}
+	if err := validateExtra(extra, maxRandomTagLen); err != nil {
+		return CPSResult{}, fmt.Errorf("%w: некорректные параметры CPS", ErrInvalidInput)
+	}
+	outProfile := res.Profile
+	if outProfile == "quic_initial" {
+		outProfile = string(MimicryQUIC)
+	}
+	return CPSResult{
+		Profile: outProfile,
+		Domain:  res.Domain,
+		I1:      cps[0],
+		CPS:     cps,
+	}, nil
 }
 
 // GenerateSignatureFor — единственная точка входа для сборки поля I1: по

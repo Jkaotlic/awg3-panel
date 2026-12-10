@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
@@ -36,9 +37,9 @@ const (
 var paths = []string{ServerPath, PanelPath, DefaultsPath, EnvironmentPath, CredentialsPath}
 
 type Options struct {
-	Root, Endpoint, Subnet, Egress, DNS string
-	DryRun                              bool
-	AfterWrite                          func(string) error // fault-injection boundary, never set by the CLI
+	Root, Endpoint, Subnet, Egress, DNS, PortHop string
+	DryRun                                       bool
+	AfterWrite                                   func(string) error // fault-injection boundary, never set by the CLI
 }
 type Result struct{ Listen, Config, Credentials string }
 type entry struct {
@@ -52,6 +53,7 @@ type manifest struct {
 	Subnet   string           `json:"subnet"`
 	Egress   string           `json:"egress"`
 	DNS      string           `json:"dns"`
+	PortHop  string           `json:"port_hop,omitempty"`
 	Files    map[string]entry `json:"files"`
 }
 
@@ -90,7 +92,36 @@ func normalize(o Options) (Options, netip.Prefix, error) {
 			}
 		}
 	}
+	hop, err := parsePortHop(o.PortHop)
+	if err != nil {
+		return o, p, err
+	}
+	o.PortHop = hop
 	return o, p, nil
+}
+
+var portHopRe = regexp.MustCompile(`^([0-9]+)-([0-9]+)$`)
+
+func parsePortHop(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	m := portHopRe.FindStringSubmatch(raw)
+	if m == nil {
+		return "", errors.New("port-hop must be START-END")
+	}
+	start, err1 := strconv.Atoi(m[1])
+	end, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil || start < 1024 || end > 65535 || start >= end {
+		return "", errors.New("port-hop range must satisfy 1024 <= START < END <= 65535")
+	}
+	if end-start > 20000 {
+		return "", errors.New("port-hop range span must not exceed 20000 ports")
+	}
+	if start <= 3478 && 3478 <= end {
+		return "", errors.New("port-hop range must not overlap primary UDP port 3478")
+	}
+	return fmt.Sprintf("%d-%d", start, end), nil
 }
 
 // safePath rejects symlinks and writable ancestors before privileged writes.
@@ -330,7 +361,7 @@ func Prepare(o Options, rnd io.Reader) (Result, error) {
 		if err != nil {
 			return result, errors.New("cannot create installation staging directory")
 		}
-		m = manifest{Version: 1, Preset: PresetName, Endpoint: o.Endpoint, Subnet: o.Subnet, Egress: o.Egress, DNS: o.DNS, Files: map[string]entry{}}
+		m = manifest{Version: 1, Preset: PresetName, Endpoint: o.Endpoint, Subnet: o.Subnet, Egress: o.Egress, DNS: o.DNS, PortHop: o.PortHop, Files: map[string]entry{}}
 		for i, path := range paths {
 			name := fmt.Sprint(i)
 			if err := newFile(filepath.Join(stage, name), files[path]); err != nil {
@@ -348,7 +379,7 @@ func Prepare(o Options, rnd io.Reader) (Result, error) {
 	} else if err != nil {
 		return result, err
 	}
-	if m.Endpoint != o.Endpoint || m.Subnet != o.Subnet || m.Egress != o.Egress || m.DNS != o.DNS {
+	if m.Endpoint != o.Endpoint || m.Subnet != o.Subnet || m.Egress != o.Egress || m.DNS != o.DNS || m.PortHop != o.PortHop {
 		return result, errors.New("installation arguments differ from ownership manifest")
 	}
 	completed, err := preparationComplete(o.Root)
@@ -464,6 +495,9 @@ func render(o Options, p netip.Prefix, rnd io.Reader) (map[string][]byte, error)
 		return nil, err
 	}
 	env := fmt.Sprintf("AWG_IFACE=awgtop\nAWG_ADDRESS='%s'\nAWG_NETWORK='%s'\nAWG_EGRESS='%s'\nAWG_PANEL='%s'\nAWG_ENDPOINT='%s'\n", p.String(), p.Masked().String(), o.Egress, p.Addr(), o.Endpoint)
+	if o.PortHop != "" {
+		env += fmt.Sprintf("AWG_PORT_HOP='%s'\n", o.PortHop)
+	}
 	credentials := fmt.Sprintf("Panel: http://%s\nUser: admin\nPassword: %s\nPreset: %s\nIPv4 full tunnel; DNS omitted unless selected. Check IPv6/KillSwitch in the client.\n", c.Listen, password, PresetName)
 	return map[string][]byte{ServerPath: []byte(preset.ServerConfig(base64.StdEncoding.EncodeToString(priv), p.String())), PanelPath: panel, DefaultsPath: defaults, EnvironmentPath: []byte(env), CredentialsPath: []byte(credentials)}, nil
 }

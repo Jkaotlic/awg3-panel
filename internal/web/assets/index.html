@@ -46,6 +46,7 @@
     <div class="workspace-body">
       <div id="mimicrywarn"></div>
       <div id="ifacewarn"></div>
+      <div id="dpiwarn"></div>
       {{if not .ReadOnly}}<div id="pending" class="warn" hidden></div>{{end}}
 <div id="toasts" role="status" aria-live="polite"></div>
 
@@ -205,13 +206,20 @@
             <select id="editi1profile" aria-label="Профиль мимикрии для генерации I1">
               <option value="">Авто по порту</option>
               <option value="quic">QUIC (443)</option>
+              <option value="dtls">DTLS (443)</option>
               <option value="dns">DNS (53)</option>
               <option value="stun">STUN (3478)</option>
               <option value="sip">SIP (5060, эксперимент)</option>
             </select>
-            <button type="button" id="editgeni1">Сгенерировать I1</button>
+            <select id="editi1preset" aria-label="Пул доменов для сигнатур">
+              <option value="default">Домены: по умолчанию</option>
+              <option value="ru_whitelist">Российский пул</option>
+              <option value="cdn">CDN и облака</option>
+            </select>
+            <button type="button" id="editgeni1">Сгенерировать I1–I5</button>
           </div>
-          <small>Генератор подставляет I1 в поле выше.</small>
+          <label class="i1-multi"><input type="checkbox" id="editi1multi" checked> Мультипакетные I1–I5 (динамические теги)</label>
+          <small>Генератор подставляет сигнатурные пакеты в поле выше.</small>
         </label>
         <label><input type="checkbox" id="editexactcps"> Задать I1–I5 полностью
           <small>Пустой список отключает стартовые сигнатуры.</small>
@@ -302,12 +310,19 @@
           <select id="defaultsi1profile" aria-label="Профиль мимикрии для генерации I1">
             <option value="">Авто по порту</option>
             <option value="quic">QUIC (443)</option>
+            <option value="dtls">DTLS (443)</option>
             <option value="dns">DNS (53)</option>
             <option value="stun">STUN (3478)</option>
             <option value="sip">SIP (5060, эксперимент)</option>
           </select>
-          <button type="button" id="defaultsgeni1">Сгенерировать I1</button>
+          <select id="defaultsi1preset" aria-label="Пул доменов для сигнатур">
+            <option value="default">Домены: по умолчанию</option>
+            <option value="ru_whitelist">Российский пул</option>
+            <option value="cdn">CDN и облака</option>
+          </select>
+          <button type="button" id="defaultsgeni1">Сгенерировать I1–I5</button>
         </div>
+        <label class="i1-multi"><input type="checkbox" id="defaultsi1multi" checked> Мультипакетные I1–I5 (динамические теги)</label>
         <small>подставляет строку I1 = … в поле выше (заменяя прежнюю, если
           была) — не сохраняет; поле одностороннее, сервер его не хранит,
           можно выдавать и уже работающему интерфейсу. Профиль слева — по
@@ -363,7 +378,7 @@
       </div>
       <fieldset id="draftfields" class="form-fields">
         <legend>Параметры AWG 3.0 и 3.1</legend>
-        <label><input id="drafttiming" type="checkbox"> Джиттер таймеров (Rekey / Keepalive)</label>
+        <label><input id="drafttiming" type="checkbox" checked> Джиттер таймеров (Rekey / Keepalive)</label>
         <label><input id="draftpaddingon" type="checkbox" checked> Паддинг трафика</label>
         <label>Размер паддинга <input id="draftpadding" value="10-100" size="9"></label>
         <label><input id="draftcookies" type="checkbox" checked> DisableCookies</label>

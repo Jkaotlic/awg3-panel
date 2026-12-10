@@ -4,13 +4,13 @@ set -euo pipefail
 umask 077
 export LC_ALL=C WG_COLOR_MODE=never
 BASE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-ENDPOINT= SUBNET=10.66.0.1/24 EGRESS= DNS= DRY=0
+ENDPOINT= SUBNET=10.66.0.1/24 EGRESS= DNS= PORT_HOP= DRY=0
 fail() { printf 'awg3-panel install: %s\n' "$*" >&2; exit 1; }
-usage() { printf 'Usage: sudo ./deploy/bootstrap.sh --endpoint PUBLIC_IPV4 [--subnet 10.66.0.1/24] [--egress eth0] [--dns IP,IP] [--dry-run]\n'; }
+usage() { printf 'Usage: sudo ./deploy/bootstrap.sh --endpoint PUBLIC_IPV4 [--subnet 10.66.0.1/24] [--egress eth0] [--dns IP,IP] [--port-hop START-END] [--dry-run]\n'; }
 while (($#)); do
   case "$1" in
     --dry-run) DRY=1; shift ;;
-    --endpoint|--subnet|--egress) (($#>=2)) && [[ -n "$2" ]] || fail "missing argument: $1"; case "$1" in --endpoint) ENDPOINT=$2;; --subnet) SUBNET=$2;; --egress) EGRESS=$2;; esac; shift 2 ;;
+    --endpoint|--subnet|--egress|--port-hop) (($#>=2)) && [[ -n "$2" ]] || fail "missing argument: $1"; case "$1" in --endpoint) ENDPOINT=$2;; --subnet) SUBNET=$2;; --egress) EGRESS=$2;; --port-hop) PORT_HOP=$2;; esac; shift 2 ;;
     --dns) (($#>=2)) || fail "missing argument: $1"; DNS=$2; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     *) fail "unknown argument (see --help)" ;;
@@ -73,6 +73,7 @@ if (( ! DRY )); then
   flock -n 9 || fail 'another installation or rollback is running'
 fi
 args=(--endpoint "$ENDPOINT" --subnet "$SUBNET" --egress "$EGRESS" --dns "$DNS")
+if [[ -n "$PORT_HOP" ]]; then args+=(--port-hop "$PORT_HOP"); fi
 "$BASE/bin/awg3setup" prepare --dry-run "${args[@]}" >/dev/null || fail 'configuration preflight failed'
 STATE=/var/lib/awg3panel-bootstrap
 OWNED=0
@@ -88,7 +89,7 @@ check_socket tcp 8081 awg3panel.service /usr/local/bin/awg3panel
 check_routes
 if command -v iptables >/dev/null; then
   if (( ! OWNED )); then
-    for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'mangle AWG3P_MSS'; do read -r table name <<< "$pair"; if iptables -w 10 -t "$table" -nL "$name" >/dev/null 2>&1; then fail 'firewall namespace occupied'; fi; done
+    for pair in 'filter AWG3P_IN' 'filter AWG3P_FWD' 'nat AWG3P_NAT' 'nat AWG3P_HOP' 'mangle AWG3P_MSS'; do read -r table name <<< "$pair"; if iptables -w 10 -t "$table" -nL "$name" >/dev/null 2>&1; then fail 'firewall namespace occupied'; fi; done
   fi
 fi
 check_destination() {
@@ -115,7 +116,7 @@ bundle_files() {
 }
 bundle_files check_destination
 if (( DRY )); then
-  printf 'Dry run OK: %s, personal-stun-v1, UDP3478, MTU1280, egress %s. No files/packages/network changed.\n' "$ENDPOINT" "$EGRESS"
+  printf 'Dry run OK: %s, personal-stun-v1, UDP3478%s, MTU1280, egress %s. No files/packages/network changed.\n' "$ENDPOINT" "${PORT_HOP:+ (hop $PORT_HOP)}" "$EGRESS"
   exit 0
 fi
 missing=()
@@ -165,4 +166,4 @@ elif [[ -L "$ADMIN" || ! -f "$ADMIN" || $(stat -c %a "$ADMIN") != 600 ]]; then f
 /usr/local/bin/awg3setup admin-record || fail 'bootstrap admin profile ownership check failed'
 systemctl enable --now awg3panel.service >/dev/null
 /usr/local/libexec/awg3panel/doctor
-printf 'Installation verified locally. First profile: %s\nCredentials: /root/awg3panel-access.txt\nAllow UDP3478 in the provider firewall, import the profile and connect before opening the panel.\n' "$ADMIN"
+printf 'Installation verified locally. First profile: %s\nCredentials: /root/awg3panel-access.txt\nAllow UDP3478%s in the provider firewall, import the profile and connect before opening the panel.\n' "$ADMIN" "${PORT_HOP:+ and UDP $PORT_HOP}"

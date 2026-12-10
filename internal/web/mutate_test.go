@@ -1107,3 +1107,29 @@ func TestPeerMimicryAndControlRoutes(t *testing.T) {
 		t.Fatalf("comparison response status=%d, headers=%v", comparison.Code, comparison.Header())
 	}
 }
+
+func TestGenerateSignatureMultiPacketDTLSAndHostPreset(t *testing.T) {
+	h := newTestServerForMimicry(t, &fakeMutator{}, issuer.IfaceSummary{ListenPort: 443})
+	rec := doAuthed(t, h, http.MethodPost, "/api/ifaces/awg3/generate/signature",
+		strings.NewReader(`{"profile":"dtls","host_preset":"ru_whitelist","multi":true}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("код %d, тело %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Profile string    `json:"profile"`
+		Domain  string    `json:"domain"`
+		I1      string    `json:"i1"`
+		CPS     [5]string `json:"cps"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("разбор: %v", err)
+	}
+	if got.Profile != "dtls" || got.Domain == "" || got.I1 == "" || got.CPS[0] != got.I1 {
+		t.Fatalf("неожиданный ответ CPS: %+v", got)
+	}
+	bad := doAuthed(t, h, http.MethodPost, "/api/ifaces/awg3/generate/signature",
+		strings.NewReader(`{"profile":"quic","host_preset":"invalid_preset","multi":true}`))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("некорректный host_preset должен вернуть 400, получено %d", bad.Code)
+	}
+}
