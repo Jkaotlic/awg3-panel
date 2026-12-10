@@ -235,8 +235,10 @@
     <label class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
       <input id="search" aria-label="Поиск по имени или адресу" type="search" placeholder="Имя или адрес" autocomplete="off">
+      <kbd class="search-kbd" aria-hidden="true">/</kbd>
     </label>
     <div class="filter-control">
+      <span id="peercount" class="peer-count num" aria-live="polite"></span>
       <label for="peerfilter">Состояние</label>
       <select id="peerfilter">
         <option value="all">Все подключения</option>
@@ -398,7 +400,10 @@
           <button type="button" id="genifacejitter">Сгенерировать мусорные пакеты</button>
         </div>
         <pre id="ifacejitter" class="mono"></pre>
-        <h3>Сигнатурные пакеты клиента I1–I5</h3>
+        <div class="blockhead">
+          <h3>Сигнатурные пакеты клиента I1–I5</h3>
+          <button type="button" id="copyifacei1">Скопировать</button>
+        </div>
         <pre id="ifacei1" class="mono"></pre>
         <small>При первом создании <span class="mono">defaults.json</span> панель сеет туда свой, независимо сгенерированный I1. Чтобы использовать этот вариант, добавьте его в настройки клиента или в умолчания интерфейса.</small>
       </div>
@@ -473,6 +478,7 @@
         <details class="settings-card">
           <summary>Пакеты I1–I5 выбранного варианта</summary>
           <pre id="tunedpackets"></pre>
+          <div class="action-line"><button type="button" id="copytunedpackets">Скопировать I1–I5</button></div>
         </details>
         <div class="action-line">
           <a id="tunedpreview" class="button primary" download>Скачать .conf попытки</a>

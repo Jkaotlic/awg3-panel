@@ -22,6 +22,7 @@ function loadJunkTuneTab() {
   const autoApply = document.getElementById("tuneautoapply");
   const preview = document.getElementById("tunedpreview");
   const packets = document.getElementById("tunedpackets");
+  const copyPackets = document.getElementById("copytunedpackets");
   const setup = document.getElementById("tunesetup");
   const target = document.getElementById("tunetarget");
   const download = document.getElementById("tunedconfig");
@@ -79,6 +80,19 @@ function loadJunkTuneTab() {
     preview.href = apiURL(base + "/export?" + new URLSearchParams({id: job.id, attempt: select.value}), iface);
   }
   select.onchange = renderSelection;
+  if (copyPackets) {
+    copyPackets.onclick = async () => {
+      const text = packets.textContent;
+      if (!text || text === "Без I1–I5" || text === "Текущие I1–I5 сохраняются") {
+        showToast("Сигнатурные пакеты не заданы.", "warn");
+        return;
+      }
+      try {
+        await copyText(text);
+        showToast("Пакеты I1–I5 скопированы.", "ok");
+      } catch (err) { showErr(err); }
+    };
+  }
 
   function render(next) {
     if (!job && next.options) {

@@ -125,3 +125,14 @@ async function copyIfaceBlock(block) {
 }
 document.getElementById("copyifaceblock").onclick = () => copyIfaceBlock(lastIfaceBlock);
 document.getElementById("copyifaceclient").onclick = () => copyIfaceBlock(lastIfaceClientBlock);
+const copyIfaceI1Btn = document.getElementById("copyifacei1");
+if (copyIfaceI1Btn) {
+  copyIfaceI1Btn.onclick = () => {
+    const text = document.getElementById("ifacei1").textContent;
+    if (!text) {
+      showToast("Сигнатурные пакеты не заданы.", "warn");
+      return;
+    }
+    copyIfaceBlock(text);
+  };
+}

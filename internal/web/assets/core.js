@@ -87,6 +87,8 @@ function showToast(text, kind) {
   const el = document.createElement("div");
   el.className = "toast " + (kind || "err");
   el.textContent = text;
+  el.title = "Нажмите, чтобы закрыть";
+  el.onclick = () => el.remove();
   box.append(el);
   setTimeout(() => el.remove(), kind === "ok" ? 3000 : 8000);
 }
@@ -189,7 +191,7 @@ window.addEventListener("hashchange", () => {
 // обновление. ---
 
 const ICON_COPY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 012-2h8"></path></svg>';
-const ICON_CLOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#e0a94d" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>';
+const ICON_CLOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>';
 
 const fmtBytes = n => {
   if (!n) return "—";
@@ -303,6 +305,21 @@ document.getElementById("srvline").addEventListener("click", async e => {
   } catch (err) { showErr(err); }
 });
 
+function syncFilterKPIs() {
+  document.querySelectorAll(".kpi-filter").forEach(tile => {
+    const active = tile.dataset?.kpiFilter === state.peerFilter;
+    tile.classList?.toggle?.("active", active);
+    tile.setAttribute?.("aria-pressed", String(active));
+  });
+}
+
+function applyPeerFilter(next) {
+  state.peerFilter = next || "all";
+  if (peerFilter) peerFilter.value = state.peerFilter;
+  syncFilterKPIs();
+  renderRows();
+}
+
 function renderKPIs(s) {
   const pct = s.peers_total ? Math.round(s.peers_online / s.peers_total * 100) : 0;
   // Плитка печатает число крупно, а единицу мелко — отсюда разбор готовой
@@ -310,8 +327,10 @@ function renderKPIs(s) {
   // fmtBytes(0) отдаёт "—" без пробела, поэтому единица может отсутствовать.
   const tx = fmtBytes(s.tx_bytes).split(" ");
   const stale = s.peers_stale;
+  const liveActive = state.peerFilter === "live";
+  const attnActive = state.peerFilter === "attention";
   document.getElementById("kpis").innerHTML =
-      '<div class="kpi"><div class="kpi-cap">Активные подключения</div>'
+      '<div class="kpi kpi-filter' + (liveActive ? " active" : "") + '" data-kpi-filter="live" role="button" tabindex="0" aria-pressed="' + liveActive + '" title="Фильтровать активные подключения"><div class="kpi-cap">Активные подключения</div>'
     + '<div class="kpi-val"><b>' + s.peers_online + '</b><span>из ' + s.peers_total + '</span></div>'
     + '<div class="meter"><i style="width:' + pct + '%"></i></div></div>'
 
@@ -323,12 +342,29 @@ function renderKPIs(s) {
     + '<div class="kpi-text">' + esc(fmtAgo(s.last_handshake) || "—") + '</div>'
     + '<div class="kpi-sub">' + esc(s.last_handshake_peer || "—") + '</div></div>'
 
-    + '<div class="kpi"><div class="kpi-cap">Без связи дольше суток</div>'
+    + '<div class="kpi kpi-filter' + (attnActive ? " active" : "") + '" data-kpi-filter="attention" role="button" tabindex="0" aria-pressed="' + attnActive + '" title="Фильтровать подключения без свежей связи"><div class="kpi-cap">Без связи дольше суток</div>'
     + '<div class="kpi-val"><b' + (stale ? ' class="warn"' : "") + '>' + stale + '</b>'
     + '<span>' + plural(stale, "подключение", "подключения", "подключений") + '</span></div>'
     + '<div class="kpi-sub">' + (stale ? ICON_CLOCK + "стоит проверить" :
       s.peers_never ? "Без первого хендшейка: " + esc(s.peers_never) : "Нет пиров в этой категории") + '</div></div>';
 }
+
+const kpisEl = document.getElementById("kpis");
+kpisEl.addEventListener("click", e => {
+  const tile = e.target?.closest?.(".kpi-filter");
+  if (!tile) return;
+  const target = tile.dataset?.kpiFilter;
+  if (!target) return;
+  applyPeerFilter(state.peerFilter === target ? "all" : target);
+});
+kpisEl.addEventListener("keydown", e => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const tile = e.target?.closest?.(".kpi-filter");
+  if (!tile) return;
+  e.preventDefault?.();
+  const target = tile.dataset?.kpiFilter;
+  if (target) applyPeerFilter(state.peerFilter === target ? "all" : target);
+});
 
 // --- Список пиров ---
 
@@ -369,20 +405,35 @@ function matchesQuery(p) {
 // ответа. Обе точки рисуют одно и то же одним кодом.
 function renderRows() {
   window.renderConnectionStatus?.();
-  const peers = (window.__peers || []).filter(p => {
+  const all = window.__peers || [];
+  const peers = all.filter(p => {
     if (!matchesQuery(p)) return false;
     if (state.peerFilter === "all") return true;
     const key = peerState(p).key;
     if (state.peerFilter === "attention") return key !== "live" && key !== "off";
     return state.peerFilter === key;
   });
+  const countEl = document.getElementById("peercount");
+  if (countEl) {
+    if (!all.length) {
+      countEl.textContent = "";
+    } else if (peers.length !== all.length || state.query || state.peerFilter !== "all") {
+      countEl.textContent = "Показано " + peers.length + " из " + all.length;
+    } else {
+      countEl.textContent = all.length + " " + plural(all.length, "подключение", "подключения", "подключений");
+    }
+  }
   const tb = document.getElementById("rows");
   const focused = document.activeElement;
   const control = focused?.dataset;
   const cols = document.querySelectorAll("thead th").length || 5;
   if (!peers.length) {
+    const filtered = Boolean(state.query || state.peerFilter !== "all");
     tb.innerHTML = '<tr><td class="empty" colspan="' + cols + '">'
-      + (state.query || state.peerFilter !== "all" ? "Подходящих подключений нет." : "Подключений пока нет.") + '</td></tr>';
+      + (filtered
+          ? 'Подходящих подключений нет. <button type="button" class="link-btn" data-reset-filter="1">Сбросить фильтр</button>'
+          : "Подключений пока нет.")
+      + '</td></tr>';
     if (control?.id) document.getElementById("search").focus();
     return;
   }
@@ -393,11 +444,12 @@ function renderRows() {
     const name = window.rowActions
       ? '<button class="peer-open" type="button" data-act="connection" data-id="' + encodeURIComponent(p.id) + '">' + esc(p.name) + '</button>'
       : "<b>" + esc(p.name) + "</b>";
+    const ipBtn = '<button type="button" class="peer-ip mono" data-copy-ip="' + esc(p.address) + '" title="Скопировать адрес">' + esc(p.address) + '</button>';
     return `<tr class="st-${st.key}${p.enabled ? "" : " off"}">
       <td>
         <div class="peer">
           <span class="dot"></span>
-          <span class="peer-id">${name}<span class="mono">${esc(p.address)}</span></span>
+          <span class="peer-id">${name}${ipBtn}</span>
         </div>
       </td>
       <td class="peer-status"><span class="chip">${st.label}</span></td>
@@ -420,9 +472,29 @@ function renderRows() {
   }
 }
 
+document.getElementById("rows").addEventListener("click", async e => {
+  const reset = e.target?.closest?.("[data-reset-filter]");
+  if (reset) {
+    if (searchEl) searchEl.value = "";
+    state.query = "";
+    applyPeerFilter("all");
+    return;
+  }
+  const ipBtn = e.target?.closest?.("[data-copy-ip]");
+  if (ipBtn) {
+    const addr = ipBtn.dataset?.copyIp || "";
+    try {
+      await copyText(addr);
+      showToast("Адрес " + addr + " скопирован.", "ok");
+    } catch (err) { showErr(err); }
+  }
+});
+
 async function refresh() {
   const request = ++state.peersRequest;
   const {selection} = state;
+  const reloadBtn = document.getElementById("reload");
+  reloadBtn?.classList?.add?.("spinning");
   try {
     const peers = await api("GET", "/peers");
     if (selection !== state.selection || request < state.peersApplied) return;
@@ -445,6 +517,8 @@ async function refresh() {
       state.peersApplied = request;
       showErr(e);
     }
+  } finally {
+    if (request === state.peersRequest) reloadBtn?.classList?.remove?.("spinning");
   }
 }
 
@@ -464,9 +538,27 @@ searchEl.addEventListener("input", () => {
 
 const peerFilter = document.getElementById("peerfilter");
 peerFilter.addEventListener("change", () => {
-  state.peerFilter = peerFilter.value;
-  renderRows();
+  applyPeerFilter(peerFilter.value);
 });
+
+function handleGlobalKeydown(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const tag = e.target?.tagName;
+  if (e.key === "/" && state.tab === "peers") {
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    e.preventDefault?.();
+    searchEl?.focus?.();
+    searchEl?.select?.();
+    return;
+  }
+  if (e.key === "Escape" && document.activeElement === searchEl && searchEl?.value) {
+    searchEl.value = "";
+    state.query = "";
+    renderRows();
+  }
+}
+document.addEventListener("keydown", handleGlobalKeydown);
 
 document.getElementById("reload").onclick = () => {
   refresh();

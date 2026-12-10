@@ -90,10 +90,14 @@
   .split-even { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:23px;
     border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); overflow:hidden; }
-  .kpi { min-width:0; padding:16px 19px; display:grid; align-content:start; gap:6px; }
+  .kpi { min-width:0; padding:16px 19px; display:grid; align-content:start; gap:6px; transition:background-color .14s ease, box-shadow .14s ease; }
   .kpi + .kpi { border-inline-start:1px solid var(--line); }
+  .kpi-filter { cursor:pointer; }
+  .kpi-filter:hover { background:var(--surface-2); }
+  .kpi-filter.active { background:var(--accent-surface); box-shadow:inset 0 -3px 0 var(--accent); }
   .kpi-cap, .kpi-sub { font-size:13px; color:var(--dim); }
   .kpi-sub { display:flex; gap:5px; align-items:center; overflow-wrap:anywhere; }
+  .kpi-sub svg { color:var(--warn); flex:none; }
   .kpi-val { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; font-variant-numeric:tabular-nums; }
   .kpi-val b, .kpi-text { font-size:clamp(22px,2.3vw,31px); line-height:1.15; font-weight:740; letter-spacing:-.05em; }
   .kpi-val span { font-size:13px; color:var(--muted); }
@@ -108,9 +112,14 @@
   .search svg { flex:none; }
   .search input { flex:1; min-width:0; padding-inline:0; }
   .search input:not([type=checkbox]) { background:none; border:0; outline:none; }
+  .search-kbd { font:600 11px/1 ui-monospace, monospace; padding:3px 6px; border-radius:5px;
+    border:1px solid var(--line); background:var(--surface-2); color:var(--muted); pointer-events:none; }
+  .search:focus-within .search-kbd { display:none; }
   .filter-control { display:flex; align-items:center; gap:8px; font-size:14px; }
+  .peer-count { color:var(--dim); font-size:13px; white-space:nowrap; }
+  .peer-count:empty { display:none; }
   table { width:100%; border-collapse:separate; border-spacing:0; }
-  th { background:var(--surface-2); color:var(--dim); font-size:13px; text-align:left; font-weight:650; }
+  th { position:sticky; top:0; z-index:2; background:var(--surface-2); color:var(--dim); font-size:13px; text-align:left; font-weight:650; }
   td, th { border-bottom:1px solid var(--line); vertical-align:middle; padding:12px 14px; }
   .peer-table tbody tr:hover td { background:var(--surface-2); }
   tr:last-child td { border-bottom:0; }
@@ -120,7 +129,11 @@
   td.empty { color:var(--dim); text-align:center; padding:30px 14px; }
   .peer { display:flex; align-items:flex-start; gap:9px; }
   .peer-id { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
-  .peer-id .mono { font-size:12px; color:var(--dim); }
+  .peer-ip { justify-self:start; border:0; background:transparent; padding:1px 4px; margin-inline-start:-4px;
+    min-height:20px; border-radius:4px; font-size:12px; font-weight:500; color:var(--dim); }
+  .peer-ip:hover { color:var(--accent); background:var(--accent-surface); }
+  .link-btn { border:0; background:transparent; padding:2px 6px; min-height:26px; color:var(--accent); font-size:inherit; text-decoration:underline; }
+  .link-btn:hover { color:var(--accent-hover); background:transparent; }
   .peer-open { justify-content:flex-start; justify-self:start; border:0; color:var(--accent);
     padding:0; min-height:24px; text-align:left; font-weight:700; background:transparent; }
   .peer-open:hover { color:var(--accent-hover); text-decoration:underline; background:transparent; }
@@ -131,6 +144,8 @@
   .st-live .chip { background:var(--ok-bg); color:var(--ok); }
   .st-stale .dot, .st-never .dot { background:var(--warn); }
   .st-stale .chip, .st-never .chip { background:var(--warn-bg); color:var(--warn); }
+  .st-off { opacity:.74; }
+  .st-off:hover { opacity:1; }
   .st-off .peer-id { color:var(--dim); }
   .hs, .traffic { white-space:nowrap; }
   .cell-label { display:none; }
@@ -144,12 +159,18 @@
   .rowmenu.open { display:block; }
   .rowmenu.up { top:auto; bottom:calc(100% - 4px); }
   .mi { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:transparent; }
+  .mi svg { flex:none; opacity:.78; }
+  .mi.danger svg { opacity:1; }
   .mi.danger, .danger { color:var(--bad); }
   .msep { height:1px; background:var(--line); margin:4px 6px; }
   #toasts { position:fixed; right:18px; bottom:18px; z-index:50; display:grid; gap:7px;
     max-width:min(390px,calc(100vw - 36px)); pointer-events:none; }
-  .toast { pointer-events:auto; padding:11px 14px; border:1px solid var(--line); border-inline-start-width:4px;
-    background:var(--surface); border-radius:8px; box-shadow:0 7px 21px var(--shadow); overflow-wrap:anywhere; }
+  .toast { pointer-events:auto; cursor:pointer; padding:11px 14px; border:1px solid var(--line); border-inline-start-width:4px;
+    background:var(--surface); border-radius:8px; box-shadow:0 7px 21px var(--shadow); overflow-wrap:anywhere;
+    animation:toast-in .14s ease-out; }
+  @keyframes toast-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  #reload.spinning svg { animation:spin .75s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
   .toast.err { border-inline-start-color:var(--bad); color:var(--bad); }
   .toast.ok { border-inline-start-color:var(--ok); color:var(--ok); }
   .toast.warn { border-inline-start-color:var(--warn); color:var(--warn); }
@@ -247,6 +268,7 @@
     .kpi:nth-child(n+3) { border-top:1px solid var(--line); }
     .split { grid-template-columns:1fr; }
     .toolbar { padding:11px 12px; gap:8px 12px; }
+    .search-kbd { display:none; }
     .tablewrap .peer-table, .peer-table tbody { display:block; }
     .peer-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     .peer-table tbody tr { display:grid; grid-template-columns:1fr 1fr; padding:12px 13px; gap:7px 12px; border-bottom:1px solid var(--line); }
@@ -310,5 +332,5 @@
     .attempt .attempt-score { grid-column:auto; grid-row:auto; text-align:left; }
   }
   @media (prefers-reduced-motion:reduce) {
-    body, dialog[open] { transition:none; animation:none; }
+    body, dialog[open], .toast, #reload.spinning svg { transition:none; animation:none; }
   }

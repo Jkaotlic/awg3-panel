@@ -16,6 +16,7 @@ function response(body, status = 200) {
 
 function loadConsole(hash = "#a") {
   const handlers = new Map();
+  const docHandlers = new Map();
   const elements = new Map();
   const requests = [];
   const timers = [];
@@ -28,15 +29,30 @@ function loadConsole(hash = "#a") {
     defaultsform: ["endpoint", "allowed_ips", "dns", "keepalive", "jc", "jmin", "jmax", "extra"],
     editform: ["name", "address", "jc", "jmin", "jmax", "extra"],
   };
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add: (...c) => c.forEach(x => set.add(x)),
+      remove: (...c) => c.forEach(x => set.delete(x)),
+      toggle: (x, force) => {
+        if (force === undefined) set.has(x) ? set.delete(x) : set.add(x);
+        else if (force) set.add(x);
+        else set.delete(x);
+      },
+      contains: x => set.has(x),
+    };
+  };
   const document = {
     getElementById(id) {
       if (!elements.has(id)) {
         const element = {
           textContent: "", value: "", dataset: {}, style: {}, children: [], attributes: {},
+          classList: makeClassList(),
           append(...nodes) { this.children.push(...nodes); },
           replaceChildren(...nodes) { this.children = nodes; },
           close() { this.open = false; },
           focus() {},
+          select() {},
           showModal() { this.open = true; },
           setAttribute(k, v) { this.attributes[k] = String(v); },
           getAttribute(k) { return this.attributes[k] ?? null; },
@@ -59,11 +75,15 @@ function loadConsole(hash = "#a") {
       }
       return elements.get(id);
     },
-    addEventListener() {},
+    addEventListener(event, listener) {
+      if (!docHandlers.has(event)) docHandlers.set(event, []);
+      docHandlers.get(event).push(listener);
+    },
     createElement() {
       return {
         textContent: "", value: "", children: [],
         append(...nodes) { this.children.push(...nodes); },
+        remove() {},
       };
     },
     documentElement: {
@@ -92,7 +112,10 @@ function loadConsole(hash = "#a") {
     assert.notEqual(i, -1, "нет ожидаемого запроса " + url);
     requests.splice(i, 1)[0].resolve(response(body, status));
   }
-  return { context, document, handlers, requests, timers, reply, run: code => vm.runInContext(code, context) };
+  return {
+    context, document, handlers, docHandlers, requests, timers, reply,
+    run: code => vm.runInContext(code, context),
+  };
 }
 
 const defaultsA = { endpoint: "198.51.100.10:443", allowed_ips: "0.0.0.0/0", jc: 4, jmin: 80, jmax: 600 };
@@ -555,4 +578,82 @@ test("theme toggle switches between light and dark and persists preference", () 
   toggle.onclick();
   assert.equal(app.document.documentElement.getAttribute("data-theme"), "light");
   assert.equal(store.get("awg3-theme"), "light");
+});
+
+test("KPI filter tiles toggle peerFilter, sync dropdown, and update peercount", async () => {
+  const app = loadConsole();
+  const now = Math.floor(Date.now() / 1000);
+  app.reply("/api/ifaces/a/peers", [
+    { id: "p1", name: "Phone", address: "10.0.0.2/32", last_handshake: now, enabled: true },
+    { id: "p2", name: "Laptop", address: "10.0.0.3/32", enabled: true, never_connected: true },
+    { id: "p3", name: "Tablet", address: "10.0.0.4/32", enabled: false },
+  ]);
+  await new Promise(setImmediate);
+  assert.equal(app.document.getElementById("peercount").textContent, "3 подключения");
+
+  const tileLive = { dataset: { kpiFilter: "live" } };
+  app.handlers.get("kpis:click")({ target: { closest: sel => sel === ".kpi-filter" ? tileLive : null } });
+  assert.equal(app.run("state.peerFilter"), "live");
+  assert.equal(app.document.getElementById("peerfilter").value, "live");
+  assert.equal(app.document.getElementById("peercount").textContent, "Показано 1 из 3");
+  assert.match(app.document.getElementById("rows").innerHTML, /Phone/);
+  assert.doesNotMatch(app.document.getElementById("rows").innerHTML, /Laptop|Tablet/);
+
+  // Clicking the active KPI tile again resets to all.
+  app.handlers.get("kpis:click")({ target: { closest: sel => sel === ".kpi-filter" ? tileLive : null } });
+  assert.equal(app.run("state.peerFilter"), "all");
+  assert.equal(app.document.getElementById("peerfilter").value, "all");
+  assert.equal(app.document.getElementById("peercount").textContent, "3 подключения");
+});
+
+test("reset-filter action in empty state clears search and filter", async () => {
+  const app = loadConsole();
+  const now = Math.floor(Date.now() / 1000);
+  app.reply("/api/ifaces/a/peers", [
+    { id: "p1", name: "Phone", address: "10.0.0.2/32", last_handshake: now, enabled: true },
+  ]);
+  await new Promise(setImmediate);
+  const search = app.document.getElementById("search");
+  search.value = "missing";
+  app.handlers.get("search:input")();
+  assert.match(app.document.getElementById("rows").innerHTML, /data-reset-filter="1"/);
+
+  await app.handlers.get("rows:click")({ target: { closest: sel => sel === "[data-reset-filter]" ? {} : null } });
+  assert.equal(search.value, "");
+  assert.equal(app.run("state.query"), "");
+  assert.equal(app.run("state.peerFilter"), "all");
+  assert.match(app.document.getElementById("rows").innerHTML, /Phone/);
+});
+
+test("slash shortcut focuses search only outside inputs on peers tab", () => {
+  const app = loadConsole();
+  const search = app.document.getElementById("search");
+  let focused = 0;
+  let prevented = 0;
+  search.focus = () => { focused++; };
+  for (const fn of app.docHandlers.get("keydown") || []) {
+    fn({ key: "/", target: { tagName: "INPUT" }, preventDefault() { prevented++; } });
+  }
+  assert.equal(focused, 0);
+  assert.equal(prevented, 0);
+
+  for (const fn of app.docHandlers.get("keydown") || []) {
+    fn({ key: "/", target: { tagName: "BODY" }, preventDefault() { prevented++; } });
+  }
+  assert.equal(focused, 1);
+  assert.equal(prevented, 1);
+});
+
+test("clicking peer IP and copyifacei1 copy expected strings via clipboard", async () => {
+  const app = loadConsole();
+  const copied = [];
+  app.context.navigator = { clipboard: { writeText: async t => { copied.push(t); } } };
+
+  const ipEl = { dataset: { copyIp: "10.0.0.2/32" } };
+  await app.handlers.get("rows:click")({ target: { closest: sel => sel === "[data-copy-ip]" ? ipEl : null } });
+  assert.deepEqual(copied, ["10.0.0.2/32"]);
+
+  app.document.getElementById("ifacei1").textContent = "I1 = <r 4>";
+  await app.document.getElementById("copyifacei1").onclick();
+  assert.deepEqual(copied, ["10.0.0.2/32", "I1 = <r 4>"]);
 });
