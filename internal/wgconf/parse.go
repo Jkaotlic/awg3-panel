@@ -184,6 +184,9 @@ func Parse(text string) (*Config, error) {
 			if !ok {
 				return nil, fmt.Errorf("строка %d: нет знака =", lineNo+1)
 			}
+			if i := strings.IndexByte(val, '#'); i >= 0 {
+				val = val[:i]
+			}
 			cur.Items = append(cur.Items, KV{
 				Key:   strings.TrimSpace(key),
 				Value: strings.TrimSpace(val),

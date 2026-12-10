@@ -223,7 +223,7 @@ func (s *Service) currentSignature() string {
 	if err != nil {
 		return ""
 	}
-	return d.Extra["I1"]
+	return i1Value(d.Extra)
 }
 
 // mimicryMismatch — раздел 5.6 спеки 2026-08-25: предупреждение оператору,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Jkaotlic/awg3-panel/internal/warpsignature"
 )
 
 // randRange возвращает целое из [lo, hi] включительно, читая источник.
@@ -612,9 +615,19 @@ func GenerateSignatureFor(rnd io.Reader, p MimicryProfile) (string, error) {
 		return generateSTUNSignature(rnd)
 	case MimicrySIP:
 		return generateSIPSignature(rnd)
+	case MimicryDTLS:
+		return generateDTLSSignature(rnd)
 	default:
 		return "", fmt.Errorf("%w: неизвестный профиль мимикрии %q", ErrInvalidInput, p)
 	}
+}
+
+func generateDTLSSignature(rnd io.Reader) (string, error) {
+	var buf [8]byte
+	if _, err := io.ReadFull(rnd, buf[:]); err != nil {
+		return "", fmt.Errorf("источник случайности: %w", err)
+	}
+	return warpsignature.GenerateDTLSSignature(int64(binary.LittleEndian.Uint64(buf[:])))
 }
 
 // generateQUICSignature собирает клиентский Initial-пакет QUIC версии 1

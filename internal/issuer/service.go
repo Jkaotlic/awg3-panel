@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -131,6 +132,11 @@ func New(iface config.Interface, listen string, r runtime.Runner) *Service {
 func (s *Service) Defaults() store.Defaults {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.iface.Config != "" || s.iface.Storage.State != "" {
+		if guard, err := s.beginRead(); err == nil {
+			defer guard.close()
+		}
+	}
 	return s.readDefaults(false)
 }
 
@@ -290,6 +296,13 @@ func (s *Service) SetDefaults(d store.Defaults) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.iface.Config != "" {
+		if _, c, err := s.readConf(); err == nil {
+			if err := validateJunkMTU(d.Jmax, c.Interface.Get("MTU")); err != nil {
+				return err
+			}
+		}
+	}
 	lock, err := s.beginWrite()
 	if err != nil {
 		return err
@@ -569,6 +582,22 @@ func sameHost(a, b string) bool {
 	return ha != "" && ha == hb
 }
 
+func routeConflictsWithAddr(route, addr string, pool netip.Prefix) bool {
+	if sameHost(route, addr) {
+		return true
+	}
+	want, err := netip.ParsePrefix(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	sub, err := netip.ParsePrefix(strings.TrimSpace(route))
+	if err != nil || !sub.Addr().Is4() || sub.Bits() >= 32 {
+		return false
+	}
+	subNet := sub.Masked()
+	return subNet.Overlaps(pool.Masked()) && subNet.Bits() > pool.Bits() && subNet.Contains(want.Addr())
+}
+
 // peerHoldingAddress возвращает секцию первого пира конфига, чьи AllowedIPs
 // содержат адрес addr. AllowedIPs разбивается по запятой: пир вправе нести
 // несколько префиксов, и адрес, спрятанный вторым в списке, занят ровно так
@@ -577,8 +606,12 @@ func peerHoldingAddress(c *wgconf.Config, addr string) (*wgconf.Section, bool) {
 	if strings.TrimSpace(addr) == "" {
 		return nil, false
 	}
+	pool, poolErr := firstIPv4Prefix(c.Interface.Get("Address"))
 	for _, sec := range c.Peers {
 		for _, part := range sec.AllowedIPEntries() {
+			if poolErr == nil && routeConflictsWithAddr(part, addr, pool) {
+				return sec, true
+			}
 			if sameHost(part, addr) {
 				return sec, true
 			}
@@ -635,9 +668,6 @@ func (s *Service) Add(name string) (*Issued, error) {
 	}
 	defer lock.Close()
 
-	if err := s.snapshot(); err != nil {
-		return nil, err
-	}
 	raw, c, err := s.readConf()
 	if err != nil {
 		return nil, err
@@ -671,7 +701,7 @@ func (s *Service) Add(name string) (*Issued, error) {
 		return nil, fmt.Errorf("генерация PSK: %w", err)
 	}
 
-	d := s.defaults()
+	d, seeded := s.readDefaultsWithOrigin(false)
 	e := Effective(d, nil, c.Interface.Get("MTU"))
 	s.personalizeI1(&e, nil, d, false, store.PeerID(pub), pub)
 	clientConf, err := RenderClientConfig(ClientParams{
@@ -687,6 +717,9 @@ func (s *Service) Add(name string) (*Issued, error) {
 	if err != nil {
 		return nil, fmt.Errorf("генерация QR: %w", err)
 	}
+	if err := s.snapshot(); err != nil {
+		return nil, err
+	}
 
 	spec := wgconf.PeerSpec{Name: n, PublicKey: pub, PresharedKey: psk, AllowedIPs: addr}
 	mutate := func(text string) (string, error) { return wgconf.AppendPeer(text, spec) }
@@ -698,6 +731,11 @@ func (s *Service) Add(name string) (*Issued, error) {
 	})
 	if err := s.commitPeer(st, id, priv, mutate, Expect{Added: []string{pub}}); err != nil {
 		return nil, err
+	}
+	if seeded && ValidateDefaults(d) == nil {
+		if err := d.Save(s.iface.DefaultsPath()); err != nil {
+			log.Printf("создание defaults.json для %s: %v", s.iface.ID, err)
+		}
 	}
 	log.Printf("выпущен пир id=%s адрес=%s", id, addr)
 
@@ -794,6 +832,9 @@ func (s *Service) Disable(id string) error {
 	}
 	psk := sec.Get("PresharedKey")
 	routes := sec.AllowedIPEntries()
+	if len(routes) == 0 {
+		return fmt.Errorf("%w: у пира %s пустое поле AllowedIPs — отключение сделало бы его невосстановимым", ErrInvalidInput, id)
+	}
 	// Пир без PresharedKey отключать НЕЛЬЗЯ: сохранять в peers.json нечего, а
 	// Enable собирает блок через wgconf.AppendPeer, который требует непустой
 	// PresharedKey, — то есть обратно такой пир уже не вернуть, и ключевой
@@ -937,8 +978,8 @@ func usableHost(pool netip.Prefix, ip netip.Addr) bool {
 // primaryHost accepts an explicit assignment or one unique usable pool host. Old
 // metadata derived from Reconcile cannot disambiguate multiple routes.
 func primaryHost(server string, routes []string, assigned string) (string, error) {
-	pool, err := netip.ParsePrefix(server)
-	if err != nil || !pool.Addr().Is4() {
+	pool, err := firstIPv4Prefix(server)
+	if err != nil {
 		return "", ErrInvalidInput
 	}
 	primary := ""
@@ -965,9 +1006,9 @@ func primaryHost(server string, routes []string, assigned string) (string, error
 
 func checkAddressFree(c *wgconf.Config, st *store.State, selfID, addr string) error {
 	serverAddr := c.Interface.Get("Address")
-	net, err := netip.ParsePrefix(serverAddr)
+	net, err := firstIPv4Prefix(serverAddr)
 	if err != nil {
-		return fmt.Errorf("Address сервера %q не разбирается: %w", serverAddr, err)
+		return err
 	}
 	want, _ := netip.ParsePrefix(addr) // уже нормализован
 	if !net.Contains(want.Addr()) {
@@ -982,7 +1023,7 @@ func checkAddressFree(c *wgconf.Config, st *store.State, selfID, addr string) er
 		}
 		if !p.Enabled {
 			for _, route := range savedRoutes(p) {
-				if sameHost(route, addr) {
+				if routeConflictsWithAddr(route, addr, net) {
 					return fmt.Errorf("%w: адрес %s уже занят отключённым пиром", ErrInvalidInput, addr)
 				}
 			}
@@ -1113,8 +1154,15 @@ func (s *Service) update(id string, patch PeerPatch, checkProfile func(string) e
 		}
 		newAddr = a
 	}
+	var normalizedOverrides *store.Overrides
 	if patch.Overrides != nil {
 		if err := ValidateOverrides(patch.Overrides); err != nil {
+			return err
+		}
+		normalizedOverrides = normalizeOverrides(patch.Overrides)
+		d := s.readDefaults(false)
+		eff := Effective(d, normalizedOverrides, c.Interface.Get("MTU"))
+		if err := validateEffectiveJitter(eff.Jc, eff.Jmin, eff.Jmax, eff.MTU); err != nil {
 			return err
 		}
 	}
@@ -1141,11 +1189,13 @@ func (s *Service) update(id string, patch PeerPatch, checkProfile func(string) e
 			overrides.CPS = patch.cps
 		}
 		patch.Overrides = &overrides
+		normalizedOverrides = normalizeOverrides(patch.Overrides)
 	}
 
 	nameChanged := newName != p.Name
 	addrChanged := newAddr != p.Address
-	if !nameChanged && !addrChanged && patch.Overrides == nil {
+	overridesChanged := patch.Overrides != nil && !reflect.DeepEqual(p.Overrides, normalizedOverrides)
+	if !nameChanged && !addrChanged && !overridesChanged {
 		return nil // нечего менять — до syncconf дело не доходит
 	}
 	// Снимок — после проверок, перед первой записью: отвергнутая операция
@@ -1193,7 +1243,7 @@ func (s *Service) update(id string, patch PeerPatch, checkProfile func(string) e
 		}
 	}
 	if patch.Overrides != nil {
-		pp.Overrides = normalizeOverrides(patch.Overrides)
+		pp.Overrides = normalizedOverrides
 	}
 	if err := s.commitPeerChange(st, id, mutate, exp, nil, nil); err != nil {
 		return err
@@ -1227,7 +1277,7 @@ func normalizeOverrides(o *store.Overrides) *store.Overrides {
 		return nil
 	}
 	if o.DNS != nil || o.AllowedIPs != nil || o.Keepalive != nil || o.MTU != nil ||
-		o.Endpoint != nil || o.Jc != nil || o.Jmin != nil || o.Jmax != nil || o.CPS != nil || len(o.Extra) > 0 {
+		o.Endpoint != nil || o.Jc != nil || o.Jmin != nil || o.Jmax != nil || o.CPS != nil || o.Extra != nil {
 		return o
 	}
 	return nil
@@ -1289,7 +1339,7 @@ func (s *Service) Rotate(id string) (*Issued, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := s.defaults()
+	d, seeded := s.readDefaultsWithOrigin(false)
 	e := Effective(d, p.Overrides, c.Interface.Get("MTU"))
 	s.personalizeI1(&e, p.Overrides, d, false, p.ID, pub)
 	clientConf, err := RenderClientConfig(ClientParams{
@@ -1320,6 +1370,11 @@ func (s *Service) Rotate(id string) (*Issued, error) {
 	}
 	if err := s.commitPeer(st, id, priv, mutate, exp); err != nil {
 		return nil, err
+	}
+	if seeded && ValidateDefaults(d) == nil {
+		if err := d.Save(s.iface.DefaultsPath()); err != nil {
+			log.Printf("создание defaults.json для %s: %v", s.iface.ID, err)
+		}
 	}
 
 	log.Printf("ротация ключей пира id=%s", id)

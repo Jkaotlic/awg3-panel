@@ -5,6 +5,16 @@ import (
 	mrand "math/rand"
 )
 
+// GenerateDTLSSignature deterministically builds a DTLS 1.2 ClientHello I1 packet
+// from the given seed (used for per-peer DTLS personalization).
+func GenerateDTLSSignature(seed int64) (string, error) {
+	p, _, err := buildDTLSWithHost(mrand.New(mrand.NewSource(seed)), "")
+	if err != nil {
+		return "", err
+	}
+	return p.I1, nil
+}
+
 // dtlsCipherSuites — §4.3, порядок дословный.
 var dtlsCipherSuites = []uint16{0xC02B, 0xC02F, 0xCCA9, 0xC02C, 0x009C, 0x009D}
 

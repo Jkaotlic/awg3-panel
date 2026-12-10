@@ -257,8 +257,10 @@ func TestGenerateDraftFromPeerCarriesOnlyReusableSettings(t *testing.T) {
 		}
 	}
 	generated, err := ExtractObfuscation(server)
-	if err != nil {
+	if generated, err := ExtractObfuscation(server); err != nil {
 		t.Fatal(err)
+	} else if len(generated) == 0 {
+		t.Fatal("empty obfuscation")
 	}
 	if server.Get("S1") == "24" || server.Get("H1") == "6" {
 		t.Error("expected newly generated S and H")
@@ -267,6 +269,24 @@ func TestGenerateDraftFromPeerCarriesOnlyReusableSettings(t *testing.T) {
 		if client.Get(key) != val {
 			t.Errorf("new shared %s differs", key)
 		}
+	}
+}
+
+func TestGenerateDraftFromPeerOmitsOffTrailersAndSupportsDTLS(t *testing.T) {
+	offSource := strings.NewReplacer("RandomTrailers = on", "RandomTrailers = off", "DisableCookies = on", "DisableCookies = false").Replace(draftPeerSource)
+	draft, err := GenerateDraftFromPeer(bytes.NewReader(make([]byte, 512)), offSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(draft.ClientBlock, "RandomTrailers") || strings.Contains(draft.ClientBlock, "DisableCookies") {
+		t.Fatalf("off 3.1 flags leaked into ClientBlock:\n%s", draft.ClientBlock)
+	}
+	i1, err := GenerateSignatureFor(bytes.NewReader(make([]byte, 128)), MimicryDTLS)
+	if err != nil {
+		t.Fatalf("GenerateSignatureFor(MimicryDTLS): %v", err)
+	}
+	if got, ok := DetectProfile(i1); !ok || got != MimicryDTLS {
+		t.Fatalf("DetectProfile(%q) = %q, %v", i1, got, ok)
 	}
 }
 

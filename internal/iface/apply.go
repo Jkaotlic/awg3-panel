@@ -285,7 +285,7 @@ func apply(r Request, env Env, configPath string, tx *applyJournal) error {
 
 	current, err := env.H.ReadFile(configPath)
 	if err != nil || !bytes.Equal(current, before) {
-		return fmt.Errorf("config.yaml изменился перед записью")
+		return fmt.Errorf("config.yaml изменился перед записью: %w", ErrStaleConfigRevision)
 	}
 	if err := env.H.WriteFileAtomic(configPath, []byte(after), 0o600); err != nil {
 		return restoreConfigOnly(fmt.Errorf("запись %s: %w", configPath, err))

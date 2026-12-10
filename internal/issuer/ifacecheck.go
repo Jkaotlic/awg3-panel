@@ -2,6 +2,7 @@ package issuer
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -46,12 +47,18 @@ func interfaceWarnings(iface *wgconf.Section) []string {
 			continue
 		}
 		s[i] = n
+		if n < 0 {
+			warn("%s = %d не может быть отрицательным", key, n)
+		}
 		if hpk && n < 12 {
 			warn("%s = %d меньше 12 при заданном HeaderProtectionKey — интерфейс с таким значением не поднимется", key, n)
 		}
 	}
 	if s[3] > 32 {
 		warn("S4 = %d больше 32 — потолок amneziawg-tools", s[3])
+	}
+	if sAll && sizesCollide(s[0], s[1], s[2]) {
+		warn("S1..S3 (%d/%d/%d) дают одинаковую длину разных типов рукопожатия", s[0], s[1], s[2])
 	}
 
 	type band struct {
@@ -69,6 +76,9 @@ func interfaceWarnings(iface *wgconf.Section) []string {
 		if !ok {
 			warn("%s = %q не разобрать: ожидается число или диапазон N-M", key, v)
 			continue
+		}
+		if lo < 5 || hi > math.MaxInt32 {
+			warn("%s = %s выходит за допустимый диапазон 5..%d", key, v, math.MaxInt32)
 		}
 		bands = append(bands, band{key: key, lo: lo, hi: hi})
 	}

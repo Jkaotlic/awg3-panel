@@ -60,6 +60,17 @@ func TestHashPasswordCmdEmptyPasswordIsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestHashPasswordCmdRejectsExtraArgs(t *testing.T) {
+	var out bytes.Buffer
+	err := hashPasswordCmd([]string{"pass1", "pass2"}, &out)
+	if !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput on extra args, got %v", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("expected empty output on error, got %q", out.String())
+	}
+}
+
 // TestHashPasswordCmdFromStdinTrimsNewline покрывает ветку чтения со stdin и
 // обрезку \r\n. hashPasswordCmd не принимает io.Reader — он читает os.Stdin
 // напрямую (сигнатура намеренно взята из брифа как есть: единственный

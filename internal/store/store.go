@@ -62,6 +62,19 @@ type Overrides struct {
 	CPS *[5]string `json:"cps,omitempty"`
 }
 
+// MarshalJSON preserves an explicit non-nil empty Extra map ("extra": {}) so
+// peers can override defaults.Extra with an empty set, while keeping nil omitted.
+func (o Overrides) MarshalJSON() ([]byte, error) {
+	type alias Overrides
+	if o.Extra != nil && len(o.Extra) == 0 {
+		return json.Marshal(struct {
+			alias
+			Extra map[string]string `json:"extra"`
+		}{alias: alias(o), Extra: o.Extra})
+	}
+	return json.Marshal(alias(o))
+}
+
 type State struct {
 	Version int    `json:"version"`
 	Peers   []Peer `json:"peers"`

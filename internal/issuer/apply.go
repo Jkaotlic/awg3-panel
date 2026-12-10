@@ -671,6 +671,9 @@ func (a *Applier) backup(orig string) error {
 	if err := os.MkdirAll(a.backupDir, 0o700); err != nil {
 		return err
 	}
+	if err := os.Chmod(a.backupDir, 0o700); err != nil {
+		return err
+	}
 	// Счётчик в имени нужен потому, что разрешение системного таймера на
 	// Windows — миллисекунды: две мутации подряд получили бы одно имя,
 	// и второй бэкап затёр бы первый.
@@ -708,6 +711,10 @@ func (a *Applier) pruneBackups() {
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), ".config-") && strings.HasSuffix(e.Name(), ".tmp") {
+			_ = os.Remove(filepath.Join(a.backupDir, e.Name()))
+			continue
+		}
 		if e.Type().IsRegular() && backupName(e.Name(), filepath.Base(a.confPath), "") {
 			names = append(names, e.Name())
 		}

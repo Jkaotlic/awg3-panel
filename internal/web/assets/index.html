@@ -324,10 +324,19 @@ const state = {
   peersApplied: 0,
   summaryApplied: 0,
   defaultsRequest: 0,
+  manageRequest: 0,
+  pendingRequest: 0,
 };
 
 function apiURL(path, iface = state.iface) {
   return "/api/ifaces/" + encodeURIComponent(iface) + path;
+}
+
+async function copyText(text) {
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    throw new Error("Буфер обмена доступен при открытии панели через HTTPS.");
+  }
+  await navigator.clipboard.writeText(text);
 }
 
 function responseError(status, text) {
@@ -337,7 +346,9 @@ function responseError(status, text) {
     cause = typeof parsed?.error === "string" ? parsed.error : "";
   } catch { /* Plain-text errors from auth or the proxy. */ }
   if (cause.startsWith("<")) cause = "";
-  return new Error(cause ? status + " — " + cause.slice(0, 1000) : String(status));
+  const err = new Error(cause ? status + " — " + cause.slice(0, 1000) : String(status));
+  err.status = status;
+  return err;
 }
 
 // api — тонкая обёртка над fetch с телом JSON и разбором ошибок панели:
@@ -657,6 +668,25 @@ const ICON_ROTATE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none"
 const ICON_POWER = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#9aa2ab" stroke-width="1.7" stroke-linecap="round"><path d="M12 4v8"></path><path d="M7.5 7a7 7 0 109 0"></path></svg>';
 const ICON_TRASH = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14"></path><path d="M9 7V5h6v2"></path><path d="M7 7l1 12h8l1-12"></path></svg>';
 
+function clearQRDialog() {
+  const qr = document.getElementById("qrdlg");
+  qr.dataset.peer = "";
+  qr.dataset.iface = "";
+  document.getElementById("qrimg").removeAttribute("src");
+  for (const id of ["qrdl", "qrbaseline", "qrvariant"]) {
+    document.getElementById(id)?.removeAttribute?.("href");
+  }
+  for (const id of ["qrwarn", "qrjittervalues", "qrjitterstatus", "qrjittererror", "qrmimicry", "qrcomparehint"]) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "";
+  }
+  const warnEl = document.getElementById("qrwarn");
+  if (warnEl?.style) warnEl.style.display = "none";
+  const preview = document.getElementById("qrjitterpreview");
+  if (preview) preview.hidden = true;
+}
+
+document.getElementById("qrdlg").addEventListener("close", clearQRDialog);
 document.getElementById("qrclose").addEventListener("click", () => document.getElementById("qrdlg").close());
 const adddlg = document.getElementById("adddlg");
 let addDialogVersion = 0;
@@ -721,6 +751,7 @@ function bindConfigJitter(path, iface, current, refreshCode) {
       await api("PATCH", path, { jitter }, iface);
       if (!current()) return;
       refreshCode();
+      refresh();
       status.textContent = "Параметры сохранены. Импортируйте обновлённый конфиг на клиенте.";
     } catch (err) {
       if (current()) {
@@ -947,7 +978,8 @@ function loadJunkTuneTab() {
       start.disabled = Boolean(job?.running);
       fields.disabled = start.disabled;
       cancel.disabled = false;
-      if (method !== "GET" || job?.running) {
+      const clientErr = err?.status >= 400 && err?.status < 500;
+      if (job?.running || (method === "GET" && !clientErr)) {
         setTimeout(() => {
           if (current() && request === generation) update("GET");
         }, 2000);
@@ -990,6 +1022,7 @@ function loadJunkTuneTab() {
       download.href = apiURL(path + "/config", iface);
       download.hidden = false;
       apply.disabled = start.disabled = false;
+      refresh();
     } catch (err) {
       if (current()) {
         status.textContent = "Ошибка применения: " + err.message;
@@ -1262,7 +1295,7 @@ window.peerAction = async (id, action) => {
       // рисует только их для этой ветки), отсюда фиксированная пара реплик,
       // а не подстановка action в текст: "action" — служебное имя маршрута,
       // не то, что стоит показывать человеку дословно.
-      await api("POST", "/peers/" + id + "/" + action, undefined, iface);
+      await api("POST", "/peers/" + encodeURIComponent(id) + "/" + action, undefined, iface);
       const name = p.name;
       showToast(action === "enable" ? "Пир «" + name + "» включён." : "Пир «" + name + "» выключен.", "ok");
     }
@@ -1281,7 +1314,7 @@ window.peerAction = async (id, action) => {
 async function rotatePeer(id, name, beforeQR) {
   const {iface, selection} = state;
   if (!confirmByName(name, 'Ротация ключей пира «' + name + '»: старый конфиг перестанет работать немедленно.')) return;
-  const res = await api("POST", "/peers/" + id + "/rotate", undefined, iface);
+  const res = await api("POST", "/peers/" + encodeURIComponent(id) + "/rotate", undefined, iface);
   showToast("Ключи пира «" + res.name + "» заменены.", "ok");
   if (selection !== state.selection) return;
   if (beforeQR) beforeQR();
@@ -1354,6 +1387,7 @@ function emptyToggle(el, checked) {
 function fillEditForm(peer, defaults) {
   const f = document.getElementById("editform");
   f.dataset.id = peer.id;
+  f.dataset.origName = peer.name;
   document.getElementById("edittitle").textContent = "Настроить «" + peer.name + "»";
   document.getElementById("editerr").textContent = "";
   f.name.value = peer.name;
@@ -1595,7 +1629,7 @@ window.closeInterfaceDialogs = () => {
   editdlg.close();
   const qr = document.getElementById("qrdlg");
   qr.close();
-  document.getElementById("qrimg").removeAttribute("src");
+  clearQRDialog();
 };
 
 // Перехватываем submit, а не полагаемся на закрытие method="dialog": иначе
@@ -1607,6 +1641,9 @@ document.getElementById("editform").addEventListener("submit", async e => {
   if (e.submitter && e.submitter.value !== "save") return;
   e.preventDefault();
   const f = e.target;
+  const submit = f.querySelector?.('button[value="save"]') || e.submitter;
+  if (submit?.disabled) return;
+  if (submit) submit.disabled = true;
   const {iface, selection} = state;
   const id = f.dataset.id;
   const version = editDialogVersion;
@@ -1618,6 +1655,7 @@ document.getElementById("editform").addEventListener("submit", async e => {
     await api("PATCH", "/peers/" + encodeURIComponent(id), {
       name, address: f.address.value.trim(), overrides,
     }, iface);
+    if (selection === state.selection) refresh();
     if (selection !== state.selection || version !== editDialogVersion || !editdlg.open) return;
     editdlg.close();
     // Находка ревью задачи 6: соседняя кнопка этой же модалки (ротация,
@@ -1629,22 +1667,34 @@ document.getElementById("editform").addEventListener("submit", async e => {
     // подтверждении сбивало бы с толку.
     showToast("Пир «" + name + "» изменён.", "ok");
     showPeerConfig(name, id, iface);
-    refresh();
   } catch (err) {
     if (selection === state.selection && version === editDialogVersion && editdlg.open) {
       errEl.textContent = "Ошибка: " + err.message;
     }
+  } finally {
+    if (submit) submit.disabled = false;
   }
 });
 
 document.getElementById("editrotate").onclick = async () => {
   const f = document.getElementById("editform");
+  const btn = document.getElementById("editrotate");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const {selection} = state;
+  const version = editDialogVersion;
   const errEl = document.getElementById("editerr");
   errEl.textContent = "";
   try {
-    await rotatePeer(f.dataset.id, f.name.value, () => editdlg.close());
+    await rotatePeer(f.dataset.id, f.dataset.origName || f.name.value, () => {
+      if (selection === state.selection && version === editDialogVersion) editdlg.close();
+    });
   } catch (err) {
-    errEl.textContent = "Ошибка: " + err.message;
+    if (selection === state.selection && version === editDialogVersion && editdlg.open) {
+      errEl.textContent = "Ошибка: " + err.message;
+    }
+  } finally {
+    btn.disabled = false;
   }
 };
 
@@ -2089,12 +2139,16 @@ function renderDraftSources() {
   draftSource.onchange();
 }
 
-function renderIfaceJitter(jitter) {
+function renderIfaceJitter(jitter, updateInputs = false) {
   document.getElementById("ifacejitter").textContent = formatJitter(jitter);
-  for (const key of draftJitterFields) document.getElementById("draft" + key).value = jitter[key];
+  if (updateInputs) {
+    for (const key of draftJitterFields) document.getElementById("draft" + key).value = jitter[key];
+  }
   if (lastIfaceClientBlock) {
-    lastIfaceClientBlock = lastIfaceClientBlock.replace(/^J(c|min|max) = .+\n?/gm, "");
-    if (jitter.jc > 0) lastIfaceClientBlock = lastIfaceClientBlock.trimEnd() + "\n" + formatJitter(jitter) + "\n";
+    const stripped = lastIfaceClientBlock.replace(/^J(c|min|max) = .*(?:\r?\n)?/gm, "").replace(/\n{2,}/g, "\n").trimEnd();
+    lastIfaceClientBlock = jitter.jc > 0
+      ? (stripped ? stripped + "\n" : "") + formatJitter(jitter).trimEnd() + "\n"
+      : (stripped ? stripped + "\n" : "");
     document.getElementById("ifaceclientblock").textContent = lastIfaceClientBlock;
   }
 }
@@ -2126,7 +2180,7 @@ document.getElementById("genifacebtn").onclick = async () => {
     lastIfaceBlock = r.server_block;
     document.getElementById("ifaceblock").textContent = r.server_block;
     lastIfaceClientBlock = r.client_block;
-    renderIfaceJitter(r.jitter);
+    renderIfaceJitter(r.jitter, !jitter);
     document.getElementById("ifacei1").textContent =
       r.cps.flatMap((value, i) => value ? ["I" + (i + 1) + " = " + value] : []).join("\n");
     document.getElementById("ifacekeepalive").textContent = "Для [Peer] клиента\nPersistentKeepalive = " + r.keepalive;
@@ -2158,7 +2212,7 @@ async function copyIfaceBlock(block) {
     // navigator.clipboard существует только в защищённом контексте — то же
     // рассуждение и та же честность отказа, что у кнопки копирования
     // публичного ключа сервера в #srvline.
-    await navigator.clipboard.writeText(block);
+    await copyText(block);
     showToast("Блок скопирован в буфер обмена.", "ok");
   } catch (err) { showErr(err); }
 }
@@ -2241,9 +2295,12 @@ document.getElementById("manage-new-draft").onclick = () => selectTab("newiface"
 async function refreshPending() {
   const el = document.getElementById("pending");
   if (!el) return;
+  const req = ++state.pendingRequest;
   try {
     const r = await fetch("/api/manage/requests", { headers: { "Accept": "application/json" } });
+    if (!r.ok) return;
     const { requests } = await r.json();
+    if (req !== state.pendingRequest) return;
     el.hidden = !requests || !requests.length;
     if (!el.hidden) {
       el.textContent = "есть неприменённые заявки (" + requests.length +
@@ -2257,14 +2314,19 @@ async function refreshPending() {
 // вкладка обязана сама отвечать за то, что показывает, а не полагаться на
 // то, что шапка уже отрисована именно в этом порядке и именно сейчас.
 async function loadManageTab() {
+  const req = ++state.manageRequest;
   try {
-    const ifaces = await fetch("/api/ifaces", { headers: { "Accept": "application/json" } }).then(r => r.json());
+    const r = await fetch("/api/ifaces", { headers: { "Accept": "application/json" } });
+    const t = await r.text();
+    if (!r.ok) throw responseError(r.status, t);
+    if (req !== state.manageRequest) return;
+    const ifaces = JSON.parse(t);
     document.getElementById("mgtb").innerHTML = (ifaces || []).map(m =>
       "<tr><td>" + esc(m.title) + "</td>"
       + "<td class=\"mono dim\">" + esc(m.interface) + "</td>"
       + "<td class=\"act\"><button data-mgact=\"detach\" data-mgid=\"" + esc(m.id) + "\">Отвязать</button></td></tr>"
     ).join("");
-  } catch (e) { showErr(e); }
+  } catch (e) { if (req === state.manageRequest) showErr(e); }
 
   try {
     // r.ok обязателен: отказ сервера (500 с {"error":...}) без него
@@ -2275,11 +2337,12 @@ async function loadManageTab() {
     const r = await fetch("/api/manage/adoptable", { headers: { "Accept": "application/json" } });
     const t = await r.text();
     if (!r.ok) throw new Error(JSON.parse(t || "{}").error || String(r.status));
+    if (req !== state.manageRequest) return;
     const { conf } = JSON.parse(t);
     document.getElementById("adopt-conf").innerHTML = (conf && conf.length)
       ? conf.map(c => "<option value=\"" + esc(c) + "\">" + esc(c) + "</option>").join("")
       : "<option value=\"\">нет свободных .conf</option>";
-  } catch (e) { showErr(e); }
+  } catch (e) { if (req === state.manageRequest) showErr(e); }
 
   refreshPending();
 }
@@ -2307,7 +2370,7 @@ async function manageJSON(path, body) {
 }
 
 async function managePreview(input) {
-  const { preview_token, ...request } = await manageJSON("preview?" + new URLSearchParams(input));
+  const { preview_token, ...request } = await manageJSON("preview", input);
   const dialog = document.getElementById("manage-preview");
   if (dialog.open || state.tab !== "manage") return;
   document.getElementById("adopt-preview").textContent = JSON.stringify(request, null, 2);
@@ -2373,7 +2436,7 @@ const fmtBytes = n => {
 };
 const fmtAgo = ts => {
   if (!ts) return null;
-  const s = Math.floor(Date.now() / 1000) - ts;
+  const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
   if (s < 60) return s + " с назад";
   if (s < 3600) return Math.floor(s / 60) + " мин назад";
   if (s < 86400) return Math.floor(s / 3600) + " ч назад";
@@ -2471,7 +2534,7 @@ document.getElementById("srvline").addEventListener("click", async e => {
     // или localhost). Панель наружу опубликована через прокси с TLS, но
     // открытая по http на голом адресе она обязана сказать, почему копия не
     // получилась, а не сделать вид, что скопировала.
-    await navigator.clipboard.writeText(b.dataset.key);
+    await copyText(b.dataset.key);
     b.classList.add("ok");
     setTimeout(() => b.classList.remove("ok"), 1200);
   } catch (err) { showErr(err); }
@@ -2553,7 +2616,7 @@ function renderRows() {
   const tb = document.getElementById("rows");
   const focused = document.activeElement;
   const control = focused?.dataset;
-  const cols = document.querySelectorAll("thead th").length;
+  const cols = document.querySelectorAll("thead th").length || 5;
   if (!peers.length) {
     tb.innerHTML = '<tr><td class="empty" colspan="' + cols + '">'
       + (state.query || state.peerFilter !== "all" ? "Подходящих подключений нет." : "Подключений пока нет.") + '</td></tr>';
@@ -2642,7 +2705,13 @@ peerFilter.addEventListener("change", () => {
   renderRows();
 });
 
-document.getElementById("reload").onclick = () => { refresh(); refreshSummary(); };
+document.getElementById("reload").onclick = () => {
+  refresh();
+  refreshSummary();
+  if (state.tab === "defaults" && typeof loadDefaultsTab === "function") loadDefaultsTab();
+  if (state.tab === "manage" && typeof loadManageTab === "function") loadManageTab();
+  if (state.tab === "junktune" && typeof loadJunkTuneTab === "function") loadJunkTuneTab();
+};
 
 markActive();
 refresh();

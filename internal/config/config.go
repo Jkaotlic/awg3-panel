@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -278,8 +279,8 @@ func (c *Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("listen %q: не в формате адрес:порт: %w", c.Listen, err)
 	}
-	if port == "" {
-		return fmt.Errorf("listen %q: пустой порт", c.Listen)
+	if !validPort(port) {
+		return fmt.Errorf("listen %q: некорректный порт %q", c.Listen, port)
 	}
 	// Панель не выставляется наружу ни при каких условиях (раздел 10 спеки):
 	// слушать разрешено только конкретный адрес туннеля.
@@ -321,8 +322,8 @@ func (c *Config) Validate() error {
 		}
 		seenID[iface.ID] = true
 
-		if iface.Interface == "" {
-			return fmt.Errorf("interfaces[%s].interface пуст", iface.ID)
+		if !validInterfaceName(iface.Interface) {
+			return fmt.Errorf("interfaces[%s].interface = %q: некорректное имя устройства", iface.ID, iface.Interface)
 		}
 		if owner, ok := seenIface[iface.Interface]; ok {
 			return fmt.Errorf("interfaces[%s]: устройство %q уже управляется интерфейсом %q — два интерфейса не могут делить одно устройство",
@@ -375,8 +376,12 @@ func (c *Config) Validate() error {
 			seenPaths = append(seenPaths, configuredPath{value, iface.ID, field.exclusiveDir})
 		}
 
-		if _, _, err := net.SplitHostPort(iface.Client.Endpoint); err != nil {
+		ehost, eport, err := net.SplitHostPort(iface.Client.Endpoint)
+		if err != nil {
 			return fmt.Errorf("interfaces[%s].client.endpoint %q: не в формате адрес:порт: %w", iface.ID, iface.Client.Endpoint, err)
+		}
+		if ehost == "" || !validPort(eport) {
+			return fmt.Errorf("interfaces[%s].client.endpoint %q: пустой адрес или некорректный порт", iface.ID, iface.Client.Endpoint)
 		}
 		if iface.Client.AllowedIPs == "" {
 			return fmt.Errorf("interfaces[%s].client.allowed_ips пуст", iface.ID)
@@ -388,4 +393,15 @@ func (c *Config) Validate() error {
 
 func nestedPath(candidate, directory string) bool {
 	return candidate != directory && strings.HasPrefix(candidate, strings.TrimRight(directory, "/")+"/")
+}
+
+var interfaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_+=.-]{1,15}$`)
+
+func validInterfaceName(name string) bool {
+	return interfaceNamePattern.MatchString(name) && name != "." && name != ".." && !strings.HasPrefix(name, "-")
+}
+
+func validPort(port string) bool {
+	p, err := strconv.Atoi(port)
+	return err == nil && p >= 1 && p <= 65535
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Jkaotlic/awg3-panel/internal/runtime"
+	"github.com/Jkaotlic/awg3-panel/internal/store"
 )
 
 func TestSummarizeСчитаетКатегории(t *testing.T) {
@@ -85,5 +86,23 @@ func TestSummarizeСуммируетТрафикВключаяВыключенн
 	})
 	if got.TxBytes != 105 || got.RxBytes != 10 {
 		t.Fatalf("tx=%d rx=%d, ожидалось 105/10: трафик выключенного пира уже прошёл через сервер", got.TxBytes, got.RxBytes)
+	}
+}
+
+func TestCurrentSignatureReadsLowercaseI1(t *testing.T) {
+	dir := t.TempDir()
+	iface := seedTestIface(t, dir)
+	d := store.Defaults{
+		Version:    store.DefaultsVersion,
+		Endpoint:   "1.2.3.4:443",
+		AllowedIPs: "0.0.0.0/0",
+		Extra:      map[string]string{"i1": "<b 0x0100000100000000>"},
+	}
+	if err := d.Save(iface.DefaultsPath()); err != nil {
+		t.Fatal(err)
+	}
+	s := New(iface, "", runtime.NewFake(""))
+	if got := s.currentSignature(); got != "<b 0x0100000100000000>" {
+		t.Fatalf("currentSignature ignored lowercase i1: %q", got)
 	}
 }

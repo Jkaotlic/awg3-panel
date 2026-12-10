@@ -136,6 +136,7 @@ func checkServicePath(value, root string, directory bool) error {
 	for current := value; ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
 		if err == nil {
+			lstatInfo := info
 			resolved, err := filepath.EvalSymlinks(current)
 			if err != nil {
 				return err
@@ -148,6 +149,9 @@ func checkServicePath(value, root string, directory bool) error {
 				return err
 			}
 			if current == value && !directory {
+				if lstatInfo.Mode()&os.ModeSymlink != 0 {
+					return fmt.Errorf("%q: символическая ссылка вместо обычного файла", current)
+				}
 				if !info.Mode().IsRegular() {
 					return fmt.Errorf("%q: требуется обычный файл", current)
 				}

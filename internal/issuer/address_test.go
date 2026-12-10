@@ -180,3 +180,15 @@ func TestAllocateExhausts24(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocateSupportsDualStackAndReservesCIDRSubnets(t *testing.T) {
+	// Dual-stack server Address + peer routing 10.11.0.0/28 (.1..15) or 10.11.0.0/29 (.0..7)
+	// Sub-prefix 10.11.0.0/29 covers .2..7, so first free host must be .8/32.
+	got, err := issuer.AllocateAddress("10.11.0.1/24, fd00::1/64", []string{"10.11.0.0/29, 2001:db8::/64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "10.11.0.8/32" {
+		t.Fatalf("got %q, want 10.11.0.8/32 (CIDR subnet .0/29 must reserve .2..7)", got)
+	}
+}

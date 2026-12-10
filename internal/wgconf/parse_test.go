@@ -200,3 +200,17 @@ func TestEOL(t *testing.T) {
 		t.Errorf("EOL по умолчанию = %q, ожидалось \\n", got)
 	}
 }
+
+func TestParseStripsInlineHashCommentsWhilePreservingRawSectionBytes(t *testing.T) {
+	raw := "[Interface]\nPrivateKey = S\nListenPort = 51772 # main\nMTU = 1280 # wg\n"
+	c, err := wgconf.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Interface.Get("ListenPort") != "51772" || c.Interface.Get("MTU") != "1280" {
+		t.Fatalf("inline # comment not stripped: port=%q mtu=%q", c.Interface.Get("ListenPort"), c.Interface.Get("MTU"))
+	}
+	if c.Interface.Bytes(raw) != raw {
+		t.Fatal("raw [Interface] bytes were modified")
+	}
+}

@@ -720,3 +720,22 @@ func TestReplacePeerBlockOnFileWithoutTrailingNewlineGrowsOnceThenStabilizes(t *
 		t.Errorf("рост не остановился на втором шаге — так росла находка 1 живого выката:\nбыло:  %q\nстало: %q", first, second)
 	}
 }
+
+func TestRenderPeerBlockOmitsEmptyPSKAndReplacePeerBlockDeduplicatesRoutes(t *testing.T) {
+	rendered := wgconf.RenderPeerBlock(wgconf.PeerSpec{
+		Name: "nopsk", PublicKey: mePub, AllowedIPs: "10.11.0.2/32",
+	}, "\n")
+	if strings.Contains(rendered, "PresharedKey") {
+		t.Fatalf("empty PresharedKey emitted:\n%s", rendered)
+	}
+	src := "[Interface]\nPrivateKey = S\n\n[Peer]\nPublicKey = " + mePub + "\nAllowedIPs = 10.11.0.2/32\nAllowedIPs = 10.11.0.99/32\n"
+	out, err := wgconf.ReplacePeerBlock(src, mePub, wgconf.PeerSpec{
+		PublicKey: mePub, AllowedIPs: "10.11.0.3/32",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out, "AllowedIPs") != 1 {
+		t.Fatalf("duplicate AllowedIPs lines left by ReplacePeerBlock:\n%s", out)
+	}
+}

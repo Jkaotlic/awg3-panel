@@ -541,3 +541,32 @@ func TestValidateRejectsCrossInterfaceStorageNesting(t *testing.T) {
 		t.Fatal("another interface's storage is nested under the first")
 	}
 }
+
+func TestValidateRejectsInvalidPortsEndpointAndInterfaceName(t *testing.T) {
+	valid := func() *config.Config {
+		c := config.Default()
+		c.Auth.Bcrypt = "$2a$12$abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQR"
+		return c
+	}
+	for _, listen := range []string{"10.11.0.1:abc", "10.11.0.1:0", "10.11.0.1:65536"} {
+		c := valid()
+		c.Listen = listen
+		if err := c.Validate(); err == nil {
+			t.Errorf("accepted invalid listen %q", listen)
+		}
+	}
+	for _, endpoint := range []string{":51772", "example.com:abc", "example.com:0", "example.com:70000"} {
+		c := valid()
+		c.Interfaces[0].Client.Endpoint = endpoint
+		if err := c.Validate(); err == nil {
+			t.Errorf("accepted invalid endpoint %q", endpoint)
+		}
+	}
+	for _, dev := range []string{"-awg0", "interface_name_too_long", "awg/0", "awg 0", ".."} {
+		c := valid()
+		c.Interfaces[0].Interface = dev
+		if err := c.Validate(); err == nil {
+			t.Errorf("accepted invalid interface name %q", dev)
+		}
+	}
+}

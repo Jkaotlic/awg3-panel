@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,8 +101,12 @@ func jsonBody(t *testing.T, v any) *bytes.Reader {
 
 func attachPreview(t *testing.T, srv http.Handler, title string) (string, iface.Request) {
 	t.Helper()
-	q := url.Values{"action": {"attach"}, "id": {"awg2"}, "conf": {"awg2.conf"}, "title": {title}}
-	rec := doAuthed(t, srv, http.MethodGet, "/api/manage/preview?"+q.Encode(), nil)
+	rec := doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach",
+		"id":     "awg2",
+		"conf":   "awg2.conf",
+		"title":  title,
+	}))
 	var response struct {
 		iface.Request
 		Token string `json:"preview_token"`
@@ -160,8 +163,11 @@ func TestPostRequestWritesFile(t *testing.T) {
 // TestPreviewDoesNotWrite — предпросмотр обязан быть чистым чтением.
 func TestPreviewDoesNotWrite(t *testing.T) {
 	srv, root, _, _ := newManageServer(t)
-	rec := doAuthed(t, srv, http.MethodGet,
-		"/api/manage/preview?action=attach&id=awg2&conf=awg2.conf", nil)
+	rec := doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach",
+		"id":     "awg2",
+		"conf":   "awg2.conf",
+	}))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("код = %d: %s", rec.Code, rec.Body)
 	}
@@ -177,13 +183,41 @@ func TestPreviewDoesNotWrite(t *testing.T) {
 // требование сверх брифа задачи 9).
 func TestPreviewRefusalIsFourHundred(t *testing.T) {
 	srv, _, _, _ := newManageServer(t)
-	rec := doAuthed(t, srv, http.MethodGet,
-		"/api/manage/preview?action=attach&id=awg3&conf=awg2.conf", nil)
+	rec := doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach",
+		"id":     "awg3",
+		"conf":   "awg2.conf",
+	}))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("код = %d, ожидали 400", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), "уже есть") {
 		t.Errorf("причина отказа не дошла: %s", rec.Body)
+	}
+}
+
+func TestPreviewMethodAndPlanStatusMapping(t *testing.T) {
+	srv, _, h, _ := newManageServer(t)
+	if rec := doAuthed(t, srv, http.MethodGet, "/api/manage/preview?action=attach&id=awg2&conf=awg2.conf", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET /api/manage/preview, got %d", rec.Code)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach", "id": "awg2", "conf": "awg2.conf",
+	}))
+	req.SetBasicAuth("admin", "секрет")
+	req.Header.Set("Origin", "http://evil.example")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin preview, got %d", rec.Code)
+	}
+
+	h.Files["/etc/amnezia/amneziawg/awg2.conf"] = []byte("[Interface]\nAddress = 10.30.0.1/24\nPrivateKey = x\n")
+	rec = doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach", "id": "awg2", "conf": "awg2.conf",
+	}))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for missing ListenPort, got %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -200,8 +234,11 @@ func TestDeleteRequestRejectsTraversal(t *testing.T) {
 func TestPreviewRejectsInvalidID(t *testing.T) {
 	srv, _, _, _ := newManageServer(t)
 	for _, action := range []string{"attach", "detach"} {
-		q := url.Values{"action": {action}, "id": {"invalid/id"}, "conf": {"awg2.conf"}}
-		rec := doAuthed(t, srv, http.MethodGet, "/api/manage/preview?"+q.Encode(), nil)
+		rec := doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+			"action": action,
+			"id":     "invalid/id",
+			"conf":   "awg2.conf",
+		}))
 		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
 			t.Errorf("%s: expected input error, got %d", action, rec.Code)
 		}
@@ -228,8 +265,11 @@ func TestPreviewOnEmptyInterfacesDoesNotPanic(t *testing.T) {
 	srv := web.NewServerWithMutator(cfg,
 		&fakeRegistry{}, &fakeMutatorRegistry{byID: map[string]web.PeerMutator{}}).Handler()
 
-	rec := doAuthed(t, srv, http.MethodGet,
-		"/api/manage/preview?action=attach&id=awg2&conf=awg2.conf", nil)
+	rec := doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, map[string]string{
+		"action": "attach",
+		"id":     "awg2",
+		"conf":   "awg2.conf",
+	}))
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "внутренняя ошибка") {
 		t.Fatalf("ожидалась маскированная внутренняя ошибка, получено %d %s", rec.Code, rec.Body)
 	}
@@ -248,28 +288,30 @@ func TestPreviewOnEmptyInterfacesDoesNotPanic(t *testing.T) {
 // консоли можно и нужно.
 //
 // Утверждений два, и они разные:
-//   - после ЛЮБОГО GET журнал пуст: чтение обязано быть чистым чтением, и
-//     это сильнее, чем «файла заявки не появилось» (прежний
-//     TestPreviewDoesNotWrite смотрел только на каталог заявок и прошёл бы
-//     при mkdir /var/lib, systemctl restart или записи куда угодно ещё);
-//   - после POST в журнале нет ни systemctl, ни mkdir: заявка — файл, а не
-//     действие; всё исполнение живёт в `awg3panel iface apply` за пределами
-//     песочницы демона. Сам файл заявки пишется через os в iface.Save (свой,
-//     разрешённый песочницей каталог /var/lib/awg3panel), а не через Host,
-//     поэтому в журнале Host его и не должно быть.
+//   - после ЛЮБОГО предпросмотра и GET журнал пуст: предпросмотр обязан быть
+//     чистым планированием без мутации хоста;
+//   - после POST /api/manage/requests в журнале нет ни systemctl, ни mkdir.
 func TestConsoleWritesNothingButRequests(t *testing.T) {
 	srv, _, h, _ := newManageServer(t)
 
 	for _, url := range []string{
 		"/api/manage/adoptable",
-		"/api/manage/preview?action=attach&id=awg2&title=awg2&conf=awg2.conf",
-		"/api/manage/preview?action=detach&id=awg3",
 		"/api/manage/requests",
 	} {
 		h.Calls = nil
 		doAuthed(t, srv, http.MethodGet, url, nil)
 		if len(h.Calls) != 0 {
 			t.Errorf("GET %s тронул хост: %v", url, h.Calls)
+		}
+	}
+	for _, preview := range []map[string]string{
+		{"action": "attach", "id": "awg2", "title": "awg2", "conf": "awg2.conf"},
+		{"action": "detach", "id": "awg3"},
+	} {
+		h.Calls = nil
+		doAuthed(t, srv, http.MethodPost, "/api/manage/preview", jsonBody(t, preview))
+		if len(h.Calls) != 0 {
+			t.Errorf("POST /api/manage/preview %v тронул хост: %v", preview, h.Calls)
 		}
 	}
 

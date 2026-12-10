@@ -6,6 +6,7 @@ import (
 	"net"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
@@ -53,21 +54,21 @@ func deviceFromConf(name string) (string, bool) {
 // незыблемое правило 2 репозитория остаётся в силе буквально.
 func PlanAttach(in AttachInput, env Env) (AttachPayload, error) {
 	if !idRe.MatchString(in.ID) {
-		return AttachPayload{}, fmt.Errorf("id %q не slug: строчные латинские буквы, цифры и дефис, 1-32 символа", in.ID)
+		return AttachPayload{}, fmt.Errorf("id %q не slug: строчные латинские буквы, цифры и дефис, 1-32 символа: %w", in.ID, issuer.ErrInvalidInput)
 	}
 	for _, ex := range env.Cfg.Interfaces {
 		if ex.ID == in.ID {
-			return AttachPayload{}, fmt.Errorf("интерфейс с id %q уже есть в config.yaml", in.ID)
+			return AttachPayload{}, fmt.Errorf("интерфейс с id %q уже есть в config.yaml: %w", in.ID, issuer.ErrStateConflict)
 		}
 	}
 
 	device, valid := deviceFromConf(in.ConfName)
 	if !valid {
-		return AttachPayload{}, fmt.Errorf("%q не похоже на имя файла конфига", in.ConfName)
+		return AttachPayload{}, fmt.Errorf("%q не похоже на имя файла конфига: %w", in.ConfName, issuer.ErrInvalidInput)
 	}
 	for _, ex := range env.Cfg.Interfaces {
 		if ex.Interface == device {
-			return AttachPayload{}, fmt.Errorf("устройство %q уже есть в config.yaml", device)
+			return AttachPayload{}, fmt.Errorf("устройство %q уже есть в config.yaml: %w", device, issuer.ErrStateConflict)
 		}
 	}
 
@@ -87,28 +88,37 @@ func PlanAttach(in AttachInput, env Env) (AttachPayload, error) {
 	}
 	c, err := wgconf.Parse(string(raw))
 	if err != nil {
-		return AttachPayload{}, fmt.Errorf("%s не разбирается: %w", confPath, err)
+		return AttachPayload{}, fmt.Errorf("%s не разбирается (%v): %w", confPath, err, issuer.ErrInvalidInput)
 	}
 	for _, key := range []string{"PrivateKey", "ListenPort", "Address"} {
 		if c.Interface.Get(key) == "" {
-			return AttachPayload{}, fmt.Errorf("в [Interface] файла %s нет %s", confPath, key)
+			return AttachPayload{}, fmt.Errorf("в [Interface] файла %s нет %s: %w", confPath, key, issuer.ErrInvalidInput)
 		}
+	}
+	listenPort := strings.TrimSpace(c.Interface.Get("ListenPort"))
+	if p, err := strconv.Atoi(listenPort); err != nil || p < 1 || p > 65535 {
+		return AttachPayload{}, fmt.Errorf("в [Interface] файла %s некорректный ListenPort %q: %w", confPath, listenPort, issuer.ErrInvalidInput)
 	}
 
 	binDir := path.Join(env.BinRoot, device, "bin")
+	if _, ok := env.H.(osHost); ok {
+		if err := trustedRootPath(path.Join(binDir, "awg")); err != nil {
+			return AttachPayload{}, fmt.Errorf("%w: %w", err, issuer.ErrStateConflict)
+		}
+	}
 	ok, err := env.H.Exists(path.Join(binDir, "awg"))
 	if err != nil {
 		return AttachPayload{}, err
 	}
 	if !ok {
-		return AttachPayload{}, fmt.Errorf("в %s нет исполняемого awg — панель отдавала бы 500 по всему интерфейсу", binDir)
+		return AttachPayload{}, fmt.Errorf("в %s нет исполняемого awg — панель отдавала бы 500 по всему интерфейсу: %w", binDir, issuer.ErrInvalidInput)
 	}
 
 	// Устройство обязано быть поднято. Проверка не формальность: подключив
 	// опущенный интерфейс, панель начнёт отвечать 500 на весь список — это
 	// уже наблюдалось живьём, когда bin_dir указывал на снесённый каталог.
 	if _, err := env.R(binDir).Show(device); err != nil {
-		return AttachPayload{}, fmt.Errorf("устройство %s не поднято: %w", device, err)
+		return AttachPayload{}, fmt.Errorf("устройство %s не поднято (%v): %w", device, err, issuer.ErrStateConflict)
 	}
 
 	stateDir := path.Join(env.StateRoot, in.ID)
@@ -117,7 +127,7 @@ func PlanAttach(in AttachInput, env Env) (AttachPayload, error) {
 		return AttachPayload{}, err
 	}
 	if !empty {
-		return AttachPayload{}, fmt.Errorf("каталог состояния %s не пуст — в нём метаданные другого интерфейса", stateDir)
+		return AttachPayload{}, fmt.Errorf("каталог состояния %s не пуст — в нём метаданные другого интерфейса: %w", stateDir, issuer.ErrStateConflict)
 	}
 
 	// env.Cfg.Interfaces[0] ниже опирается на то, что панель уже обслуживает
@@ -131,7 +141,7 @@ func PlanAttach(in AttachInput, env Env) (AttachPayload, error) {
 	// 500 без объяснения вместо понятного отказа (раздел 7 спеки существует
 	// ровно для того, чтобы этого не было).
 	if len(env.Cfg.Interfaces) == 0 {
-		return AttachPayload{}, fmt.Errorf("в config.yaml нет ни одного интерфейса — неоткуда позаимствовать публичный адрес для нового")
+		return AttachPayload{}, fmt.Errorf("в config.yaml нет ни одного интерфейса — неоткуда позаимствовать публичный адрес для нового: %w", issuer.ErrStateConflict)
 	}
 
 	host, _, err := net.SplitHostPort(env.Cfg.Interfaces[0].Client.Endpoint)
@@ -227,7 +237,7 @@ func PlanDetach(id string, env Env) (DetachPayload, error) {
 		}
 	}
 	if in == nil {
-		return DetachPayload{}, fmt.Errorf("интерфейса с id %q в config.yaml нет", id)
+		return DetachPayload{}, fmt.Errorf("интерфейса с id %q в config.yaml нет: %w", id, issuer.ErrNotFound)
 	}
 
 	raw, err := env.H.ReadFile(in.Config)
@@ -236,30 +246,38 @@ func PlanDetach(id string, env Env) (DetachPayload, error) {
 	}
 	c, err := wgconf.Parse(string(raw))
 	if err != nil {
-		return DetachPayload{}, fmt.Errorf("%s не разбирается: %w", in.Config, err)
+		return DetachPayload{}, fmt.Errorf("%s не разбирается (%v): %w", in.Config, err, issuer.ErrInvalidInput)
 	}
 
 	listenHost, _, err := net.SplitHostPort(env.Cfg.Listen)
 	if err != nil {
-		return DetachPayload{}, fmt.Errorf("listen %q: %w", env.Cfg.Listen, err)
+		return DetachPayload{}, fmt.Errorf("listen %q (%v): %w", env.Cfg.Listen, err, issuer.ErrInvalidInput)
 	}
 	listenIP := net.ParseIP(listenHost)
 	if listenIP == nil {
 		return DetachPayload{}, fmt.Errorf(
-			"listen %q: адрес %q не разбирается как IP — панель могла бы слушать на всех адресах, проверить безопасность отвязки невозможно",
-			env.Cfg.Listen, listenHost)
+			"listen %q: адрес %q не разбирается как IP — панель могла бы слушать на всех адресах, проверить безопасность отвязки невозможно: %w",
+			env.Cfg.Listen, listenHost, issuer.ErrInvalidInput)
 	}
-	for _, addr := range strings.Split(c.Interface.Get("Address"), ",") {
-		addr = strings.TrimSpace(addr)
-		_, netw, err := net.ParseCIDR(addr)
-		if err != nil {
-			return DetachPayload{}, fmt.Errorf(
-				"Address интерфейса %s не разбирается как подсеть (%q в %s): проверить принадлежность адреса панели невозможно: %w",
-				in.Interface, addr, in.Config, err)
-		}
-		if netw.Contains(listenIP) {
-			return DetachPayload{}, fmt.Errorf(
-				"панель слушает %s внутри этого интерфейса — отвязка отрезала бы консоль", env.Cfg.Listen)
+	addrs := c.Interface.GetAll("Address")
+	if len(addrs) == 0 {
+		return DetachPayload{}, fmt.Errorf(
+			"Address интерфейса %s отсутствует в %s: проверить принадлежность адреса панели невозможно: %w",
+			in.Interface, in.Config, issuer.ErrInvalidInput)
+	}
+	for _, rawLine := range addrs {
+		for _, addr := range strings.Split(rawLine, ",") {
+			addr = strings.TrimSpace(addr)
+			_, netw, err := net.ParseCIDR(addr)
+			if err != nil {
+				return DetachPayload{}, fmt.Errorf(
+					"Address интерфейса %s не разбирается как подсеть (%q в %s, %v): проверить принадлежность адреса панели невозможно: %w",
+					in.Interface, addr, in.Config, err, issuer.ErrInvalidInput)
+			}
+			if netw.Contains(listenIP) {
+				return DetachPayload{}, fmt.Errorf(
+					"панель слушает %s внутри этого интерфейса — отвязка отрезала бы консоль: %w", env.Cfg.Listen, issuer.ErrStateConflict)
+			}
 		}
 	}
 

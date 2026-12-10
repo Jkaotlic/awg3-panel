@@ -259,8 +259,8 @@ func copiedDraftExtensions(iface *wgconf.Section) (string, error) {
 	for _, key := range TrailerKeys {
 		value := iface.Get(key)
 		switch strings.ToLower(value) {
-		case "":
-		case "on", "off", "true", "false", "1", "0":
+		case "", "off", "false", "0":
+		case "on", "true", "1":
 			fmt.Fprintf(&block, "%s = %s\n", key, value)
 		default:
 			return "", fmt.Errorf("%w: некорректный %s исходного пира", ErrInvalidInput, key)

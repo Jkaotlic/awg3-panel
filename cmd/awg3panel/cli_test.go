@@ -157,3 +157,21 @@ func TestCLIHashPasswordNeedsNoConfig(t *testing.T) {
 		t.Errorf("вывод не похож на bcrypt-хеш: %q", out.String())
 	}
 }
+
+func TestRecoverBeforeServeReturnsErrorOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	confPath := filepath.Join(dir, "awg3.conf")
+	if err := os.WriteFile(confPath, []byte(testConf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(confPath+".awg3panel.pending", []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Interfaces[0].Config = confPath
+	cfg.Interfaces[0].Storage = tmpInterfaceStorage(dir)
+	reg := issuer.NewRegistry(cfg, func(string) runtime.Runner { return runtime.NewFake(testConf) })
+	if err := recoverBeforeServe(reg); err == nil {
+		t.Fatal("expected recoverBeforeServe to return recovery error")
+	}
+}

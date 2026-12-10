@@ -263,6 +263,9 @@ func RenderClientConfig(p ClientParams) (string, error) {
 	if err := jitterTripleErr(p.Jc, p.Jmin, p.Jmax); err != nil {
 		return "", err
 	}
+	if err := validateJunkMTU(p.Jmax, p.MTU); err != nil {
+		return "", fmt.Errorf("нельзя выпустить клиентский конфиг: %w", err)
+	}
 	if err := batchOverflowErr(p.Jc, countIPackets(p.Extra)); err != nil {
 		return "", fmt.Errorf("нельзя выпустить клиентский конфиг: %w", err)
 	}

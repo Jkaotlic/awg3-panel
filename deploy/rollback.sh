@@ -6,6 +6,7 @@ export LC_ALL=C
 
 fail() { printf 'awg3-panel rollback: %s\n' "$*" >&2; exit 1; }
 [[ $(id -u) == 0 ]] || { echo 'root required' >&2; exit 1; }
+(($# <= 1)) || { echo 'usage: rollback.sh --dry-run|--apply' >&2; exit 2; }
 case "${1:---dry-run}" in
   --dry-run) /usr/local/bin/awg3setup verify >/dev/null; echo 'Would back up the owned installation, stop/disable awg3panel and awgtop, and verify their network chains and jumps are gone after cleaning up any owned rules. Keys, configs, packages and forwarding remain.'; exit 0 ;;
   --apply)
@@ -36,9 +37,19 @@ firewall_state() {
 }
 
 was_active=0
-systemctl is-active --quiet awg3panel.service && was_active=1
-systemctl stop awg3panel.service
-trap 'if (( was_active )); then systemctl start awg3panel.service; fi' ERR
+archive=
+cleanup_rollback() {
+  if [[ -n "$archive" ]]; then rm -f -- "$archive"; fi
+  if (( was_active )); then systemctl start awg3panel.service || true; fi
+}
+unit_exists() {
+  systemctl cat "$1" >/dev/null 2>&1
+}
+if unit_exists awg3panel.service; then
+  systemctl is-active --quiet awg3panel.service && was_active=1
+  systemctl stop awg3panel.service
+fi
+trap cleanup_rollback ERR
 archive=$(mktemp /root/awg3panel-backup-XXXXXXXX.tar.gz)
 inputs=()
 for p in etc/awg3panel etc/amnezia/amneziawg/awgtop.conf var/lib/awg3panel var/lib/awg3panel-bootstrap root/awg3panel-admin.conf root/awg3panel-access.txt; do
@@ -47,8 +58,8 @@ done
 tar -czf "$archive" -C / "${inputs[@]}"
 chmod 0600 "$archive"
 trap - ERR
-systemctl disable --now awg3panel.service
-systemctl disable --now awgtop.service
+if unit_exists awg3panel.service; then systemctl disable --now awg3panel.service; fi
+if unit_exists awgtop.service; then systemctl disable --now awgtop.service; fi
 if firewall_state; then
   :
 else

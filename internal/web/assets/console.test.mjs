@@ -219,18 +219,21 @@ test("detach posts the preview token only after confirmation", async () => {
   const app = loadConsole();
   app.run('state.tab = "manage"; confirmByName = id => id === "b"');
   const action = app.run('window.manageAction("b", "detach")');
-  app.reply("/api/manage/preview?action=detach&id=b", {
+  const previewReq = app.requests.find(req => req.url === "/api/manage/preview");
+  assert.equal(previewReq?.options.method, "POST");
+  assert.deepEqual(JSON.parse(previewReq.options.body), { action: "detach", id: "b" });
+  app.reply("/api/manage/preview", {
     id: "b", action: "detach", preview_token: "token-for-b",
   });
   await new Promise(setImmediate);
   const dialog = app.document.getElementById("manage-preview");
   assert.equal(dialog.open, true);
   assert.match(app.document.getElementById("adopt-preview").textContent, /"id": "b"/);
-  assert.equal(app.requests.some(req => req.options.method === "POST"), false);
+  assert.equal(app.requests.some(req => req.url === "/api/manage/requests" && req.options.method === "POST"), false);
   dialog.returnValue = "save";
   app.handlers.get("manage-preview:close")();
   await new Promise(setImmediate);
-  const write = app.requests.find(req => req.options.method === "POST");
+  const write = app.requests.find(req => req.url === "/api/manage/requests" && req.options.method === "POST");
   assert.equal(write.url, "/api/manage/requests");
   assert.deepEqual(JSON.parse(write.options.body), { preview_token: "token-for-b" });
   write.resolve(response({ name: "request.json" }));
@@ -453,4 +456,77 @@ test("recommendation without signature packets explicitly clears CPS in the edit
   assert.equal(app.document.getElementById("editexactcps").checked, true);
   const overrides = JSON.parse(app.run("JSON.stringify(collectOverrides())"));
   assert.deepEqual(overrides, {jc:5,jmin:25,jmax:65,cps:["","","","",""],extra:{F:"on"}});
+});
+
+test("fmtAgo clamps negative clock skew deltas to zero", () => {
+  const app = loadConsole();
+  const futureTs = Math.floor(Date.now() / 1000) + 60;
+  assert.equal(app.run(`fmtAgo(${futureTs})`), "0 с назад");
+});
+
+test("junktune 4xx error is not overwritten by scheduled GET poll", async () => {
+  const app = loadConsole();
+  Object.assign(app.document.getElementById("qrtune").dataset, { iface: "a", peer: "lab" });
+  app.run('selectTab("junktune")');
+  app.reply("/api/ifaces/a/peers/lab/junktune", {});
+  await new Promise(setImmediate);
+  const timersBefore = app.timers.length;
+  const start = app.document.getElementById("qrtunestart").onclick();
+  app.reply("/api/ifaces/a/peers/lab/junktune", { error: "некорректный домен" }, 400);
+  await start;
+  assert.match(app.document.getElementById("qrtunestatus").textContent, /некорректный домен/);
+  assert.equal(app.timers.length, timersBefore);
+});
+
+test("editrotate confirms using original peer name and locks button", async () => {
+  const app = loadConsole();
+  let seenPrompt = "";
+  app.run(`window.__peers = [{id:"a+b",name:"Original",enabled:true,address:"10.11.0.2/32",overrides:{}}]; state.defaults = {};`);
+  app.run("confirmByName = (name) => { globalThis.__seenConfirm = name; return true; }");
+  await app.run('openEdit("a+b")');
+  const form = app.document.getElementById("editform");
+  form.name.value = "Unsaved Rename";
+  const btn = app.document.getElementById("editrotate");
+  const rotating = btn.onclick();
+  assert.equal(btn.disabled, true);
+  seenPrompt = app.run("globalThis.__seenConfirm");
+  assert.equal(seenPrompt, "Original");
+  const write = app.requests.find(r => r.options.method === "POST");
+  assert.equal(write.url, "/api/ifaces/a/peers/a%2Bb/rotate");
+  app.reply(write.url, { id: "a+b", name: "Original", qr_png_base64: "ok" });
+  await rotating;
+  assert.equal(btn.disabled, false);
+});
+
+test("genifacejitter leaves user draft inputs intact", async () => {
+  const app = loadConsole();
+  app.document.getElementById("draftjc").value = "7";
+  app.document.getElementById("draftjmin").value = "80";
+  app.document.getElementById("draftjmax").value = "300";
+  app.run('lastIfaceClientBlock = "S1 = 21\\nJc = 4\\nJmin = 70\\nJmax = 400\\nI1 = <r 3>"');
+  const p = app.document.getElementById("genifacejitter").onclick();
+  app.reply("/api/ifaces/a/generate/jitter", { jc: 6, jmin: 85, jmax: 500 });
+  await p;
+  assert.equal(app.document.getElementById("draftjc").value, "7");
+  assert.doesNotMatch(app.document.getElementById("ifaceclientblock").textContent, /\n\n/);
+});
+
+test("qr dialog cleanup runs on close event", () => {
+  const app = loadConsole();
+  const removed = [];
+  const qr = app.document.getElementById("qrdlg");
+  app.document.getElementById("qrimg").removeAttribute = attr => removed.push("img:" + attr);
+  app.run('showPeerConfig("test", "p1", "a")');
+  app.handlers.get("qrdlg:close")?.();
+  assert.equal(removed.includes("img:src"), true);
+  assert.equal(qr.dataset.peer, "");
+});
+
+test("copyIfaceBlock reports friendly error when clipboard is unavailable", async () => {
+  const app = loadConsole();
+  let seen = null;
+  app.context.showErr = err => { seen = err; };
+  app.context.navigator = {};
+  await app.run('copyIfaceBlock("S1 = 21")');
+  assert.match(seen?.message || "", /HTTPS/);
 });

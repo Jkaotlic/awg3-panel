@@ -1,11 +1,13 @@
 package iface_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
 	"github.com/Jkaotlic/awg3-panel/internal/iface"
+	"github.com/Jkaotlic/awg3-panel/internal/issuer"
 )
 
 // TestPlanDetachSnapshot — снимок для подтверждения: что именно исчезнет
@@ -172,5 +174,22 @@ func TestPlanDetachListenWithoutHostRefuses(t *testing.T) {
 	_, err := iface.PlanDetach("awg2", env)
 	if err == nil {
 		t.Fatal("listen без хоста означает «слушать на всех адресах» — отказа не было")
+	}
+}
+
+func TestPlanDetachChecksAllAddressLinesAndSentinels(t *testing.T) {
+	env := planEnv(t)
+	env.Cfg.Listen = "10.30.0.15:8081"
+	env.H.(*iface.FakeHost).Files["/etc/amnezia/amneziawg/awg2.conf"] = []byte(
+		"[Interface]\nAddress = 10.31.0.0/24\nAddress = 10.30.0.0/24\nListenPort = 3478\nPrivateKey = x\n")
+	env.Cfg.Interfaces = append(env.Cfg.Interfaces, config.Interface{
+		ID: "awg2", Interface: "awg2",
+		Config: "/etc/amnezia/amneziawg/awg2.conf",
+	})
+	if _, err := iface.PlanDetach("awg2", env); !errors.Is(err, issuer.ErrStateConflict) {
+		t.Fatalf("expected ErrStateConflict when listen is inside second Address line, got %v", err)
+	}
+	if _, err := iface.PlanDetach("missing", env); !errors.Is(err, issuer.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for unknown id, got %v", err)
 	}
 }

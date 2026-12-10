@@ -18,7 +18,7 @@ S4 = 27
 H1 = 686000000-686024999
 H2 = 1949000000-1949024999
 H3 = 1956000000-1956024999
-H4 = 2839000000-2839024999
+H4 = 1839000000-1839024999
 HeaderProtectionKey = aGVhZGVyLXByb3RlY3Rpb24ta2V5LWZha2UtMDAwMDAwMD0=
 ContentPaddingAddition = 10-100
 RandomTrailers = on
@@ -77,5 +77,18 @@ func TestInterfaceWarningsБезХвостовНетТребованийКS(t *t
 	conf := strings.NewReplacer("RandomTrailers = on\n", "", "S1 = 27", "S1 = 30").Replace(etalonIface)
 	if got := warningsFor(t, conf); len(got) != 0 {
 		t.Fatalf("без хвостов разные S законны, получено %q", got)
+	}
+}
+
+func TestInterfaceWarningsDetectsCollidingSAndInvalidBounds(t *testing.T) {
+	// Colliding S1..S3 without RandomTrailers (148+15 == 92+71)
+	conf := strings.NewReplacer("RandomTrailers = on\n", "", "S1 = 27", "S1 = 15", "S2 = 27", "S2 = 71", "S3 = 27", "S3 = 20", "S4 = 27", "S4 = 25").Replace(etalonIface)
+	if got := warningsFor(t, conf); len(got) == 0 {
+		t.Fatal("expected warning for colliding S1/S2 packet sizes")
+	}
+	// H > MaxInt32
+	badH := strings.Replace(etalonIface, "H1 = 686000000-686024999", "H1 = 3000000000-3000001000", 1)
+	if got := warningsFor(t, badH); len(got) == 0 {
+		t.Fatal("expected warning for H1 > INT32_MAX")
 	}
 }

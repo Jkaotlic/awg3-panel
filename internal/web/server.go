@@ -133,7 +133,8 @@ func securityHeaders(next http.Handler) http.Handler {
 //     этом сценарии нет. Тот же приоритет, что и в auth.go: ложная блокировка
 //     легитимного пользователя — реальный ущерб, а не гипотетический.
 //
-// Чтение пропускается, кроме предпросмотра, который резервирует токен.
+// Чтение пропускается (GET/HEAD/OPTIONS), а предпросмотр заявок работает
+// через POST, поэтому проходит ту же проверку источника, что и все мутации.
 //
 // Проверка стоит СНАРУЖИ маршрутизации по интерфейсам (задача 10): она не
 // заглядывает в путь глубже метода, поэтому кросс-сайтовый POST отклоняется
@@ -141,7 +142,7 @@ func securityHeaders(next http.Handler) http.Handler {
 // iface, до которого обработчик всё равно не добрался бы.
 func sameOriginOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (isReadMethod(r.Method) && r.URL.Path != "/api/manage/preview") || isSameOrigin(r) {
+		if isReadMethod(r.Method) || isSameOrigin(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -1,6 +1,7 @@
 package iface_test
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
 	"github.com/Jkaotlic/awg3-panel/internal/iface"
+	"github.com/Jkaotlic/awg3-panel/internal/issuer"
 	"github.com/Jkaotlic/awg3-panel/internal/runtime"
 )
 
@@ -305,5 +307,19 @@ func TestPlanAttachAllowsLongID(t *testing.T) {
 		ID: "ochen-dlinnyj-identifikator", Title: "т", ConfName: "awg2.conf",
 	}, planEnv(t)); err != nil {
 		t.Fatalf("длинный id отвергнут при подключении: %v", err)
+	}
+}
+
+func TestPlanAttachClassifiesErrorsAndRejectsBadListenPort(t *testing.T) {
+	invalidEnv := planEnv(t)
+	invalidEnv.H.(*iface.FakeHost).Files["/etc/amnezia/amneziawg/awg2.conf"] = []byte(
+		"[Interface]\nAddress = 10.30.0.1/24\nListenPort = not-a-port\nPrivateKey = x\n")
+	if _, err := iface.PlanAttach(iface.AttachInput{ID: "awg2", ConfName: "awg2.conf"}, invalidEnv); !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid ListenPort, got %v", err)
+	}
+
+	conflictEnv := planEnv(t)
+	if _, err := iface.PlanAttach(iface.AttachInput{ID: "awg3", ConfName: "awg2.conf"}, conflictEnv); !errors.Is(err, issuer.ErrStateConflict) {
+		t.Fatalf("expected ErrStateConflict for existing id, got %v", err)
 	}
 }

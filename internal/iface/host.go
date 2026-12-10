@@ -1,6 +1,8 @@
 package iface
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -151,24 +153,17 @@ func (osHost) DirEmpty(p string) (bool, error) {
 // Systemctl вызывается с таймаутом: restart демона, зависший навсегда,
 // оставил бы оператора без консоли и без сообщения о том, почему.
 func (osHost) Systemctl(args ...string) error {
-	cmd := exec.Command("/usr/bin/systemctl", args...)
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err != nil {
-			return fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(out.String()))
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("systemctl %s: не завершился за 90 с", strings.Join(args, " "))
 		}
-		return nil
-	case <-time.After(90 * time.Second):
-		_ = cmd.Process.Kill()
-		return fmt.Errorf("systemctl %s: не завершился за 90 с", strings.Join(args, " "))
+		return fmt.Errorf("systemctl %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
+	return nil
 }
 
 // FakeHost — подставной хост для тестов. Держит файлы в памяти и ведёт

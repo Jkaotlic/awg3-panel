@@ -19,7 +19,7 @@ const quicAEADTagLen = 16
 // настоящий ClientHello, а не <r>-мусор. Цена — байты одинаковы в каждом
 // рукопожатии.
 func buildQUICProfileWithHost(r *mrand.Rand, customHost string) (GeneratedPackets, string, error) {
-	dcid, scid, pn := randBytes(8), randBytes(8), randBytes(4)
+	dcid, scid, pn := randBytes(8), randBytes(8), []byte{0x00}
 	host := customHost
 	if host == "" {
 		host = pickHost(r)
@@ -68,10 +68,7 @@ func padInitial(payload []byte, dcidLen, scidLen, pnLen int) []byte {
 // Требование к pn (packet number): 1 ≤ len(pn) ≤ 4 — иначе `0xC0 | byte((len(pn)-1)&0x03)`
 // в первом байте заголовка молча съедает лишние биты длины (единственный вызов ниже передаёт 4).
 func protectInitial(dcid, scid, pn, payload []byte) ([]byte, error) {
-	key, iv, hpKey, err := deriveInitialKeys(dcid)
-	if err != nil {
-		return nil, err
-	}
+	key, iv, hpKey := deriveInitialKeys(dcid)
 
 	h := &wire{}
 	h.u8(int(0xC0 | byte((len(pn)-1)&0x03)))
@@ -85,7 +82,7 @@ func protectInitial(dcid, scid, pn, payload []byte) ([]byte, error) {
 	h.raw(pn)
 	header := h.bytes()
 
-	packetBlock, err := aesBlock(key)
+	packetBlock, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +96,7 @@ func protectInitial(dcid, scid, pn, payload []byte) ([]byte, error) {
 	}
 	ct := aead.Seal(nil, nonce, payload, header)
 
-	hpBlock, err := aesBlock(hpKey)
+	hpBlock, err := aes.NewCipher(hpKey)
 	if err != nil {
 		return nil, err
 	}
@@ -114,18 +111,11 @@ func protectInitial(dcid, scid, pn, payload []byte) ([]byte, error) {
 	return append(header, ct...), nil
 }
 
-// aesBlock — AES на ключе фиксированной длины. Ошибка означала бы неверную
-// длину ключа, чего вывод по RFC 9001 не допускает, но AddPeer fails closed —
-// прокидываем, а не паникуем.
-func aesBlock(key []byte) (cipher.Block, error) {
-	return aes.NewCipher(key)
-}
-
 // QUIC v1 initial salt (RFC 9001 §5.2)
 var quicV1InitialSalt, _ = hex.DecodeString("38762cf7f55934b34d179ae6a4c80cadccbb7f0a")
 
 // deriveInitialKeys derives the client Initial key, IV, and HP key from a DCID.
-func deriveInitialKeys(dcid []byte) (key, iv, hp []byte, err error) {
+func deriveInitialKeys(dcid []byte) (key, iv, hp []byte) {
 	// initial_secret = HKDF-Extract(initial_salt, DCID)
 	initialSecret := hkdfExtract(quicV1InitialSalt, dcid)
 
@@ -139,7 +129,7 @@ func deriveInitialKeys(dcid []byte) (key, iv, hp []byte, err error) {
 	// hp = HKDF-Expand-Label(client_secret, "quic hp", "", 16)
 	hp = hkdfExpandLabel(clientSecret, "quic hp", nil, 16)
 
-	return key, iv, hp, nil
+	return key, iv, hp
 }
 
 // hkdfExtract performs HKDF-Extract (RFC 5869) using HMAC-SHA256.

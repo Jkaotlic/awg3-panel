@@ -69,8 +69,16 @@ var _ io.Reader = (*seededReader)(nil)
 // вывести неоткуда. defaultsI1 — I1 умолчаний интерфейса (профиль), port —
 // живой порт интерфейса (запасной источник профиля, как у mimicrySeedFor).
 func personalSignature(peerID, peerPub, defaultsI1 string, port int) (string, bool) {
-	profile, ok := DetectProfile(defaultsI1)
-	if !ok {
+	var (
+		profile MimicryProfile
+		ok      bool
+	)
+	if defaultsI1 != "" {
+		profile, ok = DetectProfile(defaultsI1)
+		if !ok {
+			return "", false
+		}
+	} else {
 		if profile, ok = ProfileForPort(port); !ok {
 			return "", false
 		}
@@ -113,7 +121,10 @@ func (s *Service) personalizeI1(e *EffectiveClient, o *store.Overrides, d store.
 		}
 		return "peer"
 	}
-	if o != nil && i1Value(o.Extra) != "" {
+	if o != nil && o.Extra != nil {
+		if countIPackets(e.Extra) == 0 {
+			return "none"
+		}
 		return "peer"
 	}
 

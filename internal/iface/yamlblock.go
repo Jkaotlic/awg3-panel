@@ -78,7 +78,7 @@ func interfacesBlock(text string) (start, end int, err error) {
 	for _, line := range lines {
 		// Убираем переводы строк и хвостовые пробелы, но НЕ ведущие пробелы,
 		// чтобы проверка !strings.HasPrefix(trimmed, " ") работала правильно.
-		trimmed := strings.TrimRight(strings.TrimRight(line, "\n"), "\r ")
+		trimmed := strings.TrimRight(line, "\r\n \t")
 		switch {
 		case !found && isInterfacesHeader(trimmed):
 			found, start = true, off+len(line)
@@ -172,9 +172,11 @@ func idOfItem(text string, from, to int) string {
 		if sequenceMarker(t) {
 			t = strings.TrimSpace(t[1:])
 		}
-		if rest, ok := strings.CutPrefix(t, "id:"); ok {
-			v := strings.TrimSpace(stripInlineComment(strings.TrimSpace(rest)))
-			return strings.Trim(v, `"'`)
+		for _, prefix := range []string{"id:", `"id":`, "'id':"} {
+			if rest, ok := strings.CutPrefix(t, prefix); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
+				v := strings.TrimSpace(stripInlineComment(strings.TrimSpace(rest)))
+				return strings.Trim(v, `"'`)
+			}
 		}
 	}
 	return ""

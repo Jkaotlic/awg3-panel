@@ -171,8 +171,8 @@ func assertValidInitial(t *testing.T, seed int64) {
 	q := 2 + 32
 	sid := int(body[q])
 	q += 1 + sid
-	if sid != 32 {
-		t.Fatalf("session_id len %d, want 32", sid)
+	if sid != 0 {
+		t.Fatalf("session_id len %d, want 0 (RFC 9001 §8.4)", sid)
 	}
 	csLen := int(binary.BigEndian.Uint16(body[q:]))
 	q += 2
@@ -246,6 +246,42 @@ func assertValidInitial(t *testing.T, seed int64) {
 	// padding доводит ClientHello до цели 512 минус заголовки.
 	if len(ch) < 480 || len(ch) > 520 {
 		t.Fatalf("ClientHello = %d bytes, want ~512 (padding target)", len(ch))
+	}
+}
+
+func TestQUICInitial_PacketNumberStartsSmall(t *testing.T) {
+	pk, _, err := buildQUICProfileWithHost(mrand.New(mrand.NewSource(1)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := hex.DecodeString(pk.I1[len("<b 0x") : len(pk.I1)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := 6 + int(raw[5])
+	p += 1 + int(raw[p])
+	p += 1 // token len 0
+	switch raw[p] >> 6 {
+	case 0:
+		p++
+	case 1:
+		p += 2
+	case 2:
+		p += 4
+	}
+	pnOff := p
+	dcid, _, _ := decryptInitial(t, raw)
+	initial, _ := hkdf.Extract(sha256.New, dcid, testInitialSalt)
+	hp := expandLabel(t, expandLabel(t, initial, "client in", 32), "quic hp", 16)
+	blk, _ := aes.NewCipher(hp)
+	mask := make([]byte, 16)
+	blk.Encrypt(mask, raw[pnOff+4:pnOff+20])
+	pnLen := int((raw[0]^(mask[0]&0x0F))&0x03) + 1
+	if pnLen != 1 {
+		t.Fatalf("Initial packet number length %d != 1 byte (RFC 9000 §12.3)", pnLen)
+	}
+	if pn := raw[pnOff] ^ mask[1]; pn != 0x00 {
+		t.Fatalf("Initial packet number = %#02x, want 0x00", pn)
 	}
 }
 

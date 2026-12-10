@@ -174,15 +174,11 @@ func (s *Server) registerManage(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"conf": names})
 	})
 
-	mux.HandleFunc("GET /api/manage/preview", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead {
-			w.Header().Set("Cache-Control", "no-store")
+	mux.HandleFunc("POST /api/manage/preview", func(w http.ResponseWriter, r *http.Request) {
+		var input manageRequestBody
+		if err := decodeJSONObject(w, r, 4096, &input); err != nil {
+			writeJSONRequestError(w, err)
 			return
-		}
-		q := r.URL.Query()
-		input := manageRequestBody{
-			Action: q.Get("action"), ID: q.Get("id"),
-			Title: q.Get("title"), Conf: q.Get("conf"),
 		}
 		req, err := s.plan(input)
 		if err != nil {

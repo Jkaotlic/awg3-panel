@@ -1,6 +1,7 @@
 package iface_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -760,5 +761,39 @@ func TestApplyDetachRefusesUnexpectedSemanticChangeBeforeWriting(t *testing.T) {
 	}
 	if string(h.Files[configPath]) != before {
 		t.Fatal("config changed despite refused request")
+	}
+}
+
+type racingConfigHost struct {
+	iface.Host
+	configPath string
+	reads      int
+}
+
+func (r *racingConfigHost) ReadFile(p string) ([]byte, error) {
+	data, err := r.Host.ReadFile(p)
+	if err != nil || p != r.configPath {
+		return data, err
+	}
+	r.reads++
+	if r.reads == 2 {
+		return append(append([]byte(nil), data...), []byte("\n# concurrent edit\n")...), nil
+	}
+	return data, nil
+}
+
+func TestApplyWrapsStaleConfigWhenModifiedBeforeWrite(t *testing.T) {
+	env, _ := applyEnv(t)
+	payload, err := iface.PlanAttach(iface.AttachInput{ID: "awg2", ConfName: "awg2.conf"}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const configPath = "/etc/awg3panel/config.yaml"
+	env.H = &racingConfigHost{Host: env.H, configPath: configPath}
+	req := iface.Request{Version: 1, Action: iface.ActionAttach, ID: "awg2",
+		CreatedAt: "2026-08-27T10:00:00Z", Attach: &payload}
+	err = iface.Apply(req, env, configPath)
+	if !errors.Is(err, iface.ErrStaleConfigRevision) {
+		t.Fatalf("expected ErrStaleConfigRevision when config changes before write, got %v", err)
 	}
 }

@@ -789,3 +789,35 @@ func TestBackupНазванПоФайлуКонфига(t *testing.T) {
 		t.Fatalf("бэкап назван %q, ожидался префикс awgref.conf.", entries[0].Name())
 	}
 }
+
+func TestBackupTightensDirModeAndPrunesOrphanedTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	confPath := filepath.Join(dir, "awg3.conf")
+	if err := os.WriteFile(confPath, []byte(liveConf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(backups, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orphan := filepath.Join(backups, ".config-orphan.tmp")
+	if err := os.WriteFile(orphan, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := runtime.NewFake(liveConf)
+	f.ConfPath = confPath
+	a := issuer.NewApplier(f, "awg3", confPath, backups)
+	if err := a.Apply(addPeer, issuer.Expect{Added: []string{addKey}}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(backups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o700 {
+		t.Fatalf("backupDir perm = %o, want 0700", st.Mode().Perm())
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("orphaned .config-*.tmp not cleaned up: %v", err)
+	}
+}

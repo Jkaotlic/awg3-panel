@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
@@ -26,10 +27,12 @@ func newServer(cfg *config.Config, reg *issuer.Registry) *web.Server {
 }
 
 func recoverBeforeServe(reg *issuer.Registry) error {
+	var errs []error
 	for _, svc := range reg.All() {
 		if err := svc.Recover(); err != nil {
 			log.Printf("восстановление интерфейса: %v", err)
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

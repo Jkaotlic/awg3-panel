@@ -186,3 +186,28 @@ func TestRequestsDirDerivedFromState(t *testing.T) {
 		t.Errorf("RequestsDir = %q", got)
 	}
 }
+
+func TestSaveRejectsSymlinkDir(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("symlinks require extra privileges on Windows")
+	}
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	if err := os.MkdirAll(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(base, "requests")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := iface.Save(linkDir, attachRequest()); err == nil {
+		t.Fatal("expected Save to refuse symlink queue directory")
+	}
+	entries, err := os.ReadDir(realDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("unexpected files written through symlink: %d", len(entries))
+	}
+}

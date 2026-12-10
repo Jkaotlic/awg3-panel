@@ -107,3 +107,26 @@ func TestListenerMustMatchAssignedAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestServicePathRejectsSymlinkTargetFile(t *testing.T) {
+	base := t.TempDir()
+	base, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "managed")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	realFile := filepath.Join(root, "real.conf")
+	if err := os.WriteFile(realFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkFile := filepath.Join(root, "link.conf")
+	if err := os.Symlink(realFile, linkFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkServicePath(linkFile, root, false); err == nil {
+		t.Fatal("expected checkServicePath to reject symlink leaf file")
+	}
+}

@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Jkaotlic/awg3-panel/internal/atomicfile"
 	"github.com/Jkaotlic/awg3-panel/internal/config"
 )
 
@@ -175,12 +174,52 @@ func Save(dir string, r Request) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	root, err := openRequestDir(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	locked, err := lockRequestDir(root)
+	if err != nil {
+		return "", err
+	}
+	defer locked.Close()
 	name := fmt.Sprintf("%s-%s-%s-%s.json", stamp(created.UTC().Format(time.RFC3339)), r.Action, r.ID, rand.Text())
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return "", err
 	}
-	return name, atomicfile.Write(filepath.Join(dir, name), append(b, '\n'), 0o600)
+	tmpName := ".tmp-" + rand.Text()
+	f, err := root.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = root.Remove(tmpName)
+		}
+	}()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	if err := root.Rename(tmpName, name); err != nil {
+		return "", err
+	}
+	cleanup = false
+	return name, syncQueue(locked)
 }
 
 // List перечисляет заявки каталога в порядке имён — то есть в порядке

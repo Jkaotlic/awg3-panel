@@ -370,3 +370,15 @@ func TestJunkTuneHandlesWrappedContextErrorsAndChunkedEmptyBody(t *testing.T) {
 	}
 	close(runner.release)
 }
+
+func TestTunePeerMismatchedRouteReturnsJSON404(t *testing.T) {
+	s, _, _, _ := tunerFixture(t)
+	rec := doAuthed(t, s.Handler(), http.MethodGet, "/api/ifaces/awg3/peers/other/junktune", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil || payload["error"] == "" {
+		t.Fatalf("expected JSON error body on 404, got %q (%v)", rec.Body.String(), err)
+	}
+}

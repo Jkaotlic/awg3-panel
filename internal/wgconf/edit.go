@@ -92,7 +92,9 @@ func RenderPeerBlock(p PeerSpec, eol string) string {
 		b.WriteString("# awg3panel: " + p.Name + eol)
 	}
 	b.WriteString("PublicKey = " + p.PublicKey + eol)
-	b.WriteString("PresharedKey = " + p.PresharedKey + eol)
+	if p.PresharedKey != "" {
+		b.WriteString("PresharedKey = " + p.PresharedKey + eol)
+	}
 	b.WriteString("AllowedIPs = " + p.AllowedIPs + eol)
 	if p.Endpoint != "" {
 		b.WriteString("Endpoint = " + p.Endpoint + eol)
@@ -414,12 +416,15 @@ func rewritePeerBlock(block, eol string, p PeerSpec, keepRoutes bool) string {
 				out = append(out, "PresharedKey = "+p.PresharedKey+eol)
 			}
 		case strings.EqualFold(key, "AllowedIPs"):
-			sawIPs = true
 			if keepRoutes {
+				sawIPs = true
 				out = append(out, line)
 				continue
 			}
-			out = append(out, "AllowedIPs = "+p.AllowedIPs+eol)
+			if !sawIPs {
+				sawIPs = true
+				out = append(out, "AllowedIPs = "+p.AllowedIPs+eol)
+			}
 		default:
 			out = append(out, line) // чужая строка — переносится как есть
 		}

@@ -642,3 +642,19 @@ func FuzzDetachPreservesNeighbors(f *testing.F) {
 		}
 	})
 }
+
+func TestRemoveInterfaceFindsQuotedID(t *testing.T) {
+	text := mustInsert(t, sampleYAML, "awg2")
+	for _, quoted := range []string{`  - "id": awg2`, `  - 'id': awg2`} {
+		withQuoted := strings.Replace(text, "  - id: awg2", quoted, 1)
+		after, err := iface.RemoveInterface(withQuoted, "awg2")
+		if err != nil {
+			t.Fatalf("%s: RemoveInterface failed: %v", quoted, err)
+		}
+		for _, entry := range loadFrom(t, after).Interfaces {
+			if entry.ID == "awg2" {
+				t.Fatalf("%s: awg2 still present after removal", quoted)
+			}
+		}
+	}
+}

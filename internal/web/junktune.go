@@ -99,7 +99,7 @@ func (s *Server) registerJunkTune(mux *http.ServeMux) {
 func (s *Server) tunePeer(w http.ResponseWriter, r *http.Request) (PeerMutator, bool) {
 	iface, peer := s.junkTuneBinding()
 	if iface != r.PathValue("iface") || peer != r.PathValue("id") {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, errors.New("автоподбор не настроен для этого пира"))
 		return nil, false
 	}
 	return s.mutatorFor(w, r)

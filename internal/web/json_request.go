@@ -24,7 +24,7 @@ func decodeJSONObject(w http.ResponseWriter, r *http.Request, limit int64, dst a
 		}
 		return errJSONObject
 	}
-	if raw[0] != '{' {
+	if len(raw) == 0 || raw[0] != '{' {
 		return errJSONObject
 	}
 	strict := json.NewDecoder(bytes.NewReader(raw))

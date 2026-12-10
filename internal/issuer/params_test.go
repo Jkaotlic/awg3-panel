@@ -295,3 +295,25 @@ func TestValidateDefaultsПотолокJcПокрываетПачку(t *testing
 		t.Fatalf("Jc = 123: ожидался отказ, получено %v", err)
 	}
 }
+
+func TestRenderClientConfigRejectsJmaxAtOrAboveMTU(t *testing.T) {
+	_, err := issuer.RenderClientConfig(issuer.ClientParams{
+		PrivateKey:      "priv",
+		Address:         "10.11.0.2/32",
+		ServerPublicKey: "pub",
+		PresharedKey:    "psk",
+		Endpoint:        "1.2.3.4:51772",
+		AllowedIPs:      "0.0.0.0/0",
+		Keepalive:       "25",
+		MTU:             "600",
+		Jc:              5, Jmin: 64, Jmax: 600,
+		Obfuscation: map[string]string{
+			"S1": "12", "S2": "12", "S3": "12", "S4": "12",
+			"H1": "10", "H2": "20", "H3": "30", "H4": "40",
+			"HeaderProtectionKey": "hpk", "ContentPaddingAddition": "0-32",
+		},
+	})
+	if err == nil {
+		t.Fatal("RenderClientConfig accepted Jmax == MTU")
+	}
+}

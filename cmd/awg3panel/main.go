@@ -179,8 +179,11 @@ func resolveIface(cfg *config.Config, reg *issuer.Registry, ifaceID string) (*is
 // Скрытие ввода с терминала намеренно не делается: это потребовало бы
 // четвёртой зависимости ради разовой операции установки.
 func hashPasswordCmd(args []string, out io.Writer) error {
+	if len(args) > 1 {
+		return cliInputError{"использование: awg3panel hash-password [пароль]"}
+	}
 	var plain string
-	if len(args) > 0 {
+	if len(args) == 1 {
 		plain = args[0]
 	} else {
 		b, err := io.ReadAll(os.Stdin)

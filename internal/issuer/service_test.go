@@ -1944,3 +1944,111 @@ func TestPeerMimicrySources(t *testing.T) {
 	}
 	assertSource("peer", "", true)
 }
+
+func TestCustomDefaultsI1AndOverridesExtraWithoutI1ArePreservedOnCanonicalPort(t *testing.T) {
+	e := newServiceEnv(t)
+	e.fake.SetDevice("", 443)
+	d := e.svc.Defaults()
+	d.Extra = map[string]string{"I1": "<r 24>", "I2": "<r 32>"}
+	if err := e.svc.SetDefaults(d); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Add("custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p.Config, "I1 = <r 24>\n") || !strings.Contains(p.Config, "I2 = <r 32>\n") {
+		t.Fatalf("custom defaults I1/I2 overwritten on port 443:\n%s", p.Config)
+	}
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{
+		Overrides: &store.Overrides{Extra: map[string]string{"I2": "<r 16>"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, conf, err := e.svc.ConfigFor(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(conf, "I1 = ") || !strings.Contains(conf, "I2 = <r 16>\n") {
+		t.Fatalf("Overrides.Extra without I1 injected generated I1:\n%s", conf)
+	}
+	// Explicit empty map must clear defaults.Extra and survive persistence.
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{
+		Overrides: &store.Overrides{Extra: map[string]string{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, cleared, err := e.svc.ConfigFor(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cleared, "I1 = ") || strings.Contains(cleared, "I2 = ") {
+		t.Fatalf("empty Overrides.Extra failed to clear defaults.Extra:\n%s", cleared)
+	}
+}
+
+func TestUpdateOverridesValidatesMergedJitterAndMTUAndSkipsNoop(t *testing.T) {
+	e := newServiceEnv(t)
+	p, err := e.svc.Add("jitter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jc5 := 5
+	jmin300, jmax100 := 300, 100
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{
+		Overrides: &store.Overrides{Jc: &jc5},
+	}); !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("accepted partial jitter override after merge: %v", err)
+	}
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{
+		Overrides: &store.Overrides{Jc: &jc5, Jmin: &jmin300, Jmax: &jmax100},
+	}); !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("accepted Jmin >= Jmax in Overrides: %v", err)
+	}
+	mtu := "600"
+	jmin64, jmax600 := 64, 600
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{
+		Overrides: &store.Overrides{MTU: &mtu, Jc: &jc5, Jmin: &jmin64, Jmax: &jmax600},
+	}); !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("accepted Jmax >= override MTU in Overrides: %v", err)
+	}
+	// Empty Overrides when peer has nil Overrides must be a no-op (no state backup created).
+	stateBackupsDir := filepath.Join(e.iface.Storage.Backups, "state")
+	beforeEntries, _ := os.ReadDir(stateBackupsDir)
+	if err := e.svc.Update(p.ID, issuer.PeerPatch{Overrides: &store.Overrides{}}); err != nil {
+		t.Fatal(err)
+	}
+	afterEntries, _ := os.ReadDir(stateBackupsDir)
+	if len(afterEntries) != len(beforeEntries) {
+		t.Fatalf("no-op empty Overrides created state snapshot: before=%d after=%d", len(beforeEntries), len(afterEntries))
+	}
+	// SetDefaults must reject Jmax >= live interface MTU (1280).
+	d := e.svc.Defaults()
+	d.Jc, d.Jmin, d.Jmax = 5, 64, 1280
+	if err := e.svc.SetDefaults(d); !errors.Is(err, issuer.ErrInvalidInput) {
+		t.Fatalf("SetDefaults accepted Jmax == live MTU 1280: %v", err)
+	}
+}
+
+func TestAddFailureDoesNotBurnStateBackupOrPersistDefaults(t *testing.T) {
+	e := newServiceEnv(t)
+	// Remove defaults.json and force failure in Add (exhausted pool).
+	_ = os.Remove(e.iface.DefaultsPath())
+	badConf := strings.Replace(readConf(t, e.iface.Config), "10.11.0.1/24", "10.11.0.1/31", 1)
+	if err := os.WriteFile(e.iface.Config, []byte(badConf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Conf = badConf
+	stateBackupsDir := filepath.Join(e.iface.Storage.Backups, "state")
+	beforeEntries, _ := os.ReadDir(stateBackupsDir)
+	if _, err := e.svc.Add("fail-early"); err == nil {
+		t.Fatal("expected pool exhausted error")
+	}
+	afterEntries, _ := os.ReadDir(stateBackupsDir)
+	if len(afterEntries) != len(beforeEntries) {
+		t.Fatalf("rejected Add burned state backup slot: before=%d after=%d", len(beforeEntries), len(afterEntries))
+	}
+	if _, err := os.Stat(e.iface.DefaultsPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("rejected Add persisted defaults.json: %v", err)
+	}
+}

@@ -53,8 +53,7 @@ func buildClientHello(r *mrand.Rand, host string, scid []byte) ([]byte, error) {
 	body := &wire{}
 	body.u16(0x0303)
 	body.raw(randBytes(32))
-	body.u8(32)
-	body.raw(randBytes(32))
+	body.u8(0) // RFC 9001 §8.4: legacy_session_id MUST be empty in QUIC.
 	body.u16(2 * (1 + len(quicCipherSuites)))
 	body.u16(int(grease1))
 	for _, cs := range quicCipherSuites {
@@ -172,14 +171,14 @@ func quicTransportParams(scid []byte) []byte {
 	return w.bytes()
 }
 
-// tlsPaddingLen — формула payloadGen (§1.7.3): 109 — фиксированная оценка
-// префикса ClientHello, 4 — заголовок самого расширения padding.
+// tlsPaddingLen — формула payloadGen (§1.7.3), скорректированная на пустой
+// legacy_session_id (77 вместо 109 — 32 байта), чтобы ClientHello оставался ~512 Б.
 func tlsPaddingLen(parts [][]byte) int {
 	current := 0
 	for _, p := range parts {
 		current += len(p)
 	}
-	n := tlsPaddingTarget - 109 - current - 4
+	n := tlsPaddingTarget - 77 - current - 4
 	if n < 0 {
 		return 0
 	}
