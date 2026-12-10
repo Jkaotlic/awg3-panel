@@ -164,12 +164,15 @@ func TestRecoverBeforeServeReturnsErrorOnFailure(t *testing.T) {
 	if err := os.WriteFile(confPath, []byte(testConf), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(confPath+".awg3panel.pending", []byte("{not-json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	cfg := config.Default()
 	cfg.Interfaces[0].Config = confPath
 	cfg.Interfaces[0].Storage = tmpInterfaceStorage(dir)
+	if err := os.MkdirAll(cfg.Interfaces[0].StateDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Interfaces[0].StateDir(), ".awg3panel.pending"), []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	reg := issuer.NewRegistry(cfg, func(string) runtime.Runner { return runtime.NewFake(testConf) })
 	if err := recoverBeforeServe(reg); err == nil {
 		t.Fatal("expected recoverBeforeServe to return recovery error")

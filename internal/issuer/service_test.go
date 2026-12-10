@@ -105,11 +105,25 @@ func TestAddInterruptedAfterLiveApplyRestoresPriorState(t *testing.T) {
 	if err != nil || actual != baseline || readConf(t, cfg.Interfaces[0].Config) != liveConf {
 		t.Fatal("recovery did not restore file and live peer set")
 	}
-	if _, err := os.Stat(cfg.Interfaces[0].Config + ".awg3panel.pending"); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(cfg.Interfaces[0].StateDir(), ".awg3panel.pending")); !os.IsNotExist(err) {
 		t.Fatal("recovery left a journal")
 	}
 	if err := recovered.Recover(); err != nil {
 		t.Fatal(err)
+	}
+
+	// Pre-Wave-3 legacy journal next to server config still recovers on upgrade.
+	if err := os.WriteFile(cfg.Interfaces[0].Config+".awg3panel.pending", []byte(`{"KeyID":"abcdef012345"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recovered.List(); !errors.Is(err, issuer.ErrStateConflict) {
+		t.Fatalf("legacy pending journal was ignored: %v", err)
+	}
+	if err := recovered.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cfg.Interfaces[0].Config + ".awg3panel.pending"); !os.IsNotExist(err) {
+		t.Fatal("recovery left legacy pending journal")
 	}
 
 }

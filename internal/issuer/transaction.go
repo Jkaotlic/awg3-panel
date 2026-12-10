@@ -25,6 +25,17 @@ type peerTransaction struct {
 }
 
 func (s *Service) operationPath(suffix string) (string, error) {
+	if stateDir := s.iface.StateDir(); stateDir != "" && stateDir != "." {
+		absDir, err := filepath.Abs(stateDir)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(absDir, suffix), nil
+	}
+	return s.legacyOperationPath(suffix)
+}
+
+func (s *Service) legacyOperationPath(suffix string) (string, error) {
 	base := s.iface.Config
 	if base == "" {
 		base = s.iface.Storage.State
@@ -49,11 +60,14 @@ func (s *Service) lockWriter() (*os.File, error) {
 			return nil, fmt.Errorf("%w: серверный конфиг для записи должен быть обычным файлом", ErrStateConflict)
 		}
 	}
-	path, err := s.operationPath(lockSuffix)
+	lockPath, err := s.operationPath(lockSuffix)
 	if err != nil {
 		return nil, err
 	}
-	lock, err := filelock.Try(path)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := filelock.Try(lockPath)
 	if errors.Is(err, filelock.ErrLocked) {
 		return nil, fmt.Errorf("%w: %w", ErrStateConflict, ErrConcurrentWriter)
 	}
@@ -127,12 +141,38 @@ func (g peerReadGuard) validate() error {
 
 func (s *Service) pendingPath() (string, error) { return s.operationPath(pendingSuffix) }
 
+func (s *Service) legacyPendingPath() (string, error) {
+	if s.iface.Config == "" {
+		return "", nil
+	}
+	p, err := s.legacyOperationPath(pendingSuffix)
+	if err != nil {
+		return "", err
+	}
+	primary, err := s.pendingPath()
+	if err != nil || p == primary {
+		return "", err
+	}
+	return p, nil
+}
+
 func (s *Service) checkPending() error {
 	path, err := s.pendingPath()
 	if err != nil {
 		return err
 	}
-	_, err = os.Stat(path)
+	if err := checkPendingFile(path); err != nil {
+		return err
+	}
+	legacy, err := s.legacyPendingPath()
+	if err != nil || legacy == "" {
+		return err
+	}
+	return checkPendingFile(legacy)
+}
+
+func checkPendingFile(path string) error {
+	_, err := os.Stat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil
@@ -192,6 +232,17 @@ func (s *Service) recoverPending() error {
 	if err != nil {
 		return err
 	}
+	if err := s.recoverPendingFile(path); err != nil {
+		return err
+	}
+	legacy, err := s.legacyPendingPath()
+	if err != nil || legacy == "" {
+		return err
+	}
+	return s.recoverPendingFile(legacy)
+}
+
+func (s *Service) recoverPendingFile(path string) error {
 	b, err := readOptional(path)
 	if err != nil || b == nil {
 		return err
@@ -229,6 +280,9 @@ func (s *Service) commitPeer(st *store.State, id, privateKey string, mutate func
 func (s *Service) commitPeerChange(st *store.State, id string, mutate func(string) (string, error), exp Expect, beforeApply, afterSave func() error) error {
 	path, err := s.pendingPath()
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	keyPath, err := s.keys.path(id)

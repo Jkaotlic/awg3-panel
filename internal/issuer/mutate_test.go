@@ -441,7 +441,7 @@ func TestDisableJournalsPSKBeforeCuttingConfig(t *testing.T) {
 	var previousConf, confAtSync string
 	// Хук ставится ПОСЛЕ Add, поэтому срабатывает только на syncconf отключения.
 	hook.onSyncConf = func() {
-		b, err := os.ReadFile(cfg.Interfaces[0].Config + ".awg3panel.pending")
+		b, err := os.ReadFile(filepath.Join(cfg.Interfaces[0].StateDir(), ".awg3panel.pending"))
 		if err != nil {
 			t.Errorf("чтение peers.json в момент syncconf: %v", err)
 			return

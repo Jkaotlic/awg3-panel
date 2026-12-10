@@ -7,15 +7,12 @@ import (
 
 // IfaceMeta — то, что панель показывает про интерфейс, не заглядывая в его
 // состояние: заголовок вкладки в UI, id для URL и CLI-флага --iface, и то,
-// разрешена ли правка секции [Interface] (раздел 5.5 спеки). PendingActive
-// заполняется задачей 14 (несохранённая правка [Interface], ждущая
-// подтверждения); до неё всегда false.
+// разрешена ли правка секции [Interface] (раздел 5.5 спеки).
 type IfaceMeta struct {
 	ID            string `json:"id"`
 	Title         string `json:"title"`
 	Interface     string `json:"interface"`
 	InterfaceEdit bool   `json:"interface_edit"`
-	PendingActive bool   `json:"pending_active"`
 }
 
 // Registry хранит по Service на управляемый интерфейс. Порядок — тот же,

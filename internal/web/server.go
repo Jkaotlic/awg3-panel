@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,9 +21,6 @@ import (
 	"github.com/Jkaotlic/awg3-panel/internal/config"
 	"github.com/Jkaotlic/awg3-panel/internal/issuer"
 )
-
-//go:embed assets/index.html
-var assets embed.FS
 
 // PeerLister — то, что read-only части сервера нужно от ОДНОГО интерфейса:
 // список его пиров и сводка по нему. Оба метода — чтение; узкий интерфейс
@@ -68,7 +64,7 @@ type Server struct {
 }
 
 func NewServer(cfg *config.Config, reg Registry) *Server {
-	tpl := template.Must(template.ParseFS(assets, "assets/index.html"))
+	tpl := template.Must(template.ParseFS(commonAssets, "assets/index.html"))
 	return &Server{
 		cfg:  cfg,
 		reg:  reg,
@@ -285,7 +281,27 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Nonce         string
 		JunkTuneIface string
 		JunkTunePeer  string
-	}{s.reg.Metas(), s.mutators == nil, nonce, tuneIface, tunePeer}
+		AppCSS        template.CSS
+		CoreJS        template.JS
+		PeersJS       template.JS
+		JunkTuneJS    template.JS
+		DefaultsJS    template.JS
+		NewIfaceJS    template.JS
+		ManageJS      template.JS
+	}{
+		Ifaces:        s.reg.Metas(),
+		ReadOnly:      s.mutators == nil,
+		Nonce:         nonce,
+		JunkTuneIface: tuneIface,
+		JunkTunePeer:  tunePeer,
+		AppCSS:        appCSS,
+		CoreJS:        coreJS,
+		PeersJS:       fullJS("peers.js"),
+		JunkTuneJS:    fullJS("junktune.js"),
+		DefaultsJS:    fullJS("defaults.js"),
+		NewIfaceJS:    fullJS("newiface.js"),
+		ManageJS:      fullJS("manage.js"),
+	}
 	if err := s.tpl.Execute(w, data); err != nil {
 		log.Printf("шаблон: %v", err)
 	}

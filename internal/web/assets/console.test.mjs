@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const page = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const blocks = [...page.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-  .map(match => match[1]);
+const modules = ["core.js", "peers.js", "junktune.js", "defaults.js", "newiface.js", "manage.js"]
+  .map(file => readFileSync(new URL("./" + file, import.meta.url), "utf8"));
 
 function response(body, status = 200) {
   return {
@@ -79,8 +78,8 @@ function loadConsole(hash = "#a") {
       return new Promise(resolve => requests.push({ url, options, resolve }));
     },
   });
-  for (const block of blocks) vm.runInContext(block, context);
-  vm.runInContext("showToast = () => {}; showErr = () => {}", context);
+  for (const mod of modules) vm.runInContext(mod, context);
+  vm.runInContext("showToast = () => {}; showErr = () => {}; bootConsole();", context);
   function reply(url, body, status) {
     const i = requests.findIndex(req => req.url === url);
     assert.notEqual(i, -1, "нет ожидаемого запроса " + url);

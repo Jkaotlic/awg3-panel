@@ -18,6 +18,14 @@ Environment=WG_COLOR_MODE=never
 UMask=0077
 StandardOutput=null
 StandardError=journal
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

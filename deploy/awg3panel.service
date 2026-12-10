@@ -30,9 +30,12 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectKernelLogs=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
 LockPersonality=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 # AF_NETLINK нужен для чтения назначенных адресов при старте.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ReadWritePaths=/etc/amnezia/amneziawg /var/lib/awg3panel

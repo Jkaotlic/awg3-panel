@@ -896,7 +896,7 @@ make vet     # go vet ./... и go vet -tags readonly ./...
 ```
 
 `gofmt -l .` показывает вендоренный сторонний код (`vendor/github.com/skip2/...`,
-`vendor/gopkg.in/yaml.v3/...`) — форматировать его не нужно. Свой код
+`vendor/go.yaml.in/yaml/v3/...`) — форматировать его не нужно. Свой код
 проверяется адресно:
 
 ```bash

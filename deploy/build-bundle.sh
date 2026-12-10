@@ -71,7 +71,7 @@ cp "$WORK/amneziawg-tools-$AWG_TOOLS_COMMIT/COPYING" "$BUNDLE/licenses/amneziawg
 cp "$WORK/tools.tar.gz" "$BUNDLE/licenses/amneziawg-tools-source.tar.gz"
 cp "$(go env GOROOT)/LICENSE" "$BUNDLE/licenses/go.txt"
 cp /usr/share/doc/musl/copyright "$BUNDLE/licenses/musl.txt"
-for spec in 'github.com/skip2/go-qrcode LICENSE qrcode' 'gopkg.in/yaml.v3 LICENSE yaml' 'golang.org/x/crypto LICENSE xcrypto'; do read -r dir license name <<< "$spec"; cp "$ROOT/vendor/$dir/$license" "$BUNDLE/licenses/$name.txt"; done
+for spec in 'github.com/skip2/go-qrcode LICENSE qrcode' 'go.yaml.in/yaml/v3 LICENSE yaml' 'golang.org/x/crypto LICENSE xcrypto'; do read -r dir license name <<< "$spec"; cp "$ROOT/vendor/$dir/$license" "$BUNDLE/licenses/$name.txt"; done
 printf 'panel_version=%s\ngo_toolchain=%s\nengine_version=%s\nengine_commit=%s\ntools_version=%s\ntools_commit=%s\npreset=personal-stun-v1\n' "$VERSION" "$(go version)" "$AWG_GO_VERSION" "$AWG_GO_COMMIT" "$AWG_TOOLS_VERSION" "$AWG_TOOLS_COMMIT" > "$BUNDLE/BUILD_INFO"
 cd "$ROOT"
 go list -m golang.org/x/crypto golang.org/x/net golang.org/x/sys >> "$BUNDLE/BUILD_INFO"

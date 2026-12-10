@@ -8,7 +8,7 @@ password, hostname or GitHub credential is part of the build inputs.
   deploy/enginebuild/go.mod and go.sum and recorded in BUILD_INFO.
 - AmneziaWG tools / awg-quick: upstream amnezia-vpn/amneziawg-tools, GPL-2.0;
   exact corresponding source archive and COPYING accompany the binary.
-- go-qrcode (MIT), yaml.v3 (MIT/Apache-2.0 as stated by its LICENSE),
+- go-qrcode (MIT), go.yaml.in/yaml/v3 (MIT/Apache-2.0 as stated by its LICENSE),
   golang.org/x/crypto (BSD): license texts accompany the private bundle.
   License/notice files of linked engine modules accompany the bundle alongside
   engine-modules.txt; Go and statically-linked musl notices are included too.

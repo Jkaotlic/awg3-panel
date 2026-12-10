@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 )
 
@@ -37,7 +38,7 @@ func LoadDefaults(path string, seed Defaults) (*Defaults, bool, error) {
 		// карту, и без явного клонирования d.Extra и seed.Extra указывали бы
 		// на одну и ту же карту — правка одной была бы видна в другой ещё до
 		// какой-либо записи на диск (находка ревью задачи 5).
-		d.Extra = cloneExtra(seed.Extra)
+		d.Extra = maps.Clone(seed.Extra)
 		return &d, true, nil
 	}
 	if err != nil {
@@ -60,17 +61,4 @@ func LoadDefaults(path string, seed Defaults) (*Defaults, bool, error) {
 func (d *Defaults) Save(path string) error {
 	d.Version = DefaultsVersion
 	return writeAtomicJSON(path, d)
-}
-
-// cloneExtra возвращает независимую копию карты дополнительных client-side
-// полей — см. комментарий в ветке "файла ещё нет" функции LoadDefaults.
-func cloneExtra(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
 }
