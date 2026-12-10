@@ -567,3 +567,46 @@ func TestRunPreservesUnexpectedCPSChange(t *testing.T) {
 		t.Fatalf("changed CPS was not preserved: err=%v calls=%v", err, r.calls)
 	}
 }
+
+func TestRunRecordsProbeDeadlineExceededAsFailedMeasurement(t *testing.T) {
+	r := testRouter()
+	path := filepath.Join(t.TempDir(), "pending.json")
+	r.measure = func(r *fakeRouter, _ context.Context) (Measurement, error) {
+		if r.probes == 4 {
+			// Simulates inner probeCtx timing out while parent trialCtx/ctx are still active.
+			return Measurement{}, context.DeadlineExceeded
+		}
+		return Measurement{Success: true, Latency: 15 * time.Millisecond}, nil
+	}
+	got, err := New(r, path).Run(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Run aborted on inner probe DeadlineExceeded instead of recording failed measurement: %v", err)
+	}
+	if len(got.Attempts) != 4 || got.Attempts[1].Successes != 2 || got.Attempts[1].Runs != 3 {
+		t.Fatalf("unexpected attempts: %+v", got.Attempts)
+	}
+	assertRestored(t, r, path)
+}
+
+func TestEngineRecoverRestoresBeforeCheckingBaseline(t *testing.T) {
+	r := &fakeObfuscationRouter{testRouter()}
+	original := [5]string{"<r 4>", "", "<r 8>"}
+	r.state.Mimicry = original
+	path := filepath.Join(t.TempDir(), "pending.json")
+	r.measure = func(r *fakeRouter, _ context.Context) (Measurement, error) {
+		if r.probes == 4 {
+			r.stopError = errors.New("stop interrupted")
+		}
+		return Measurement{Success: true, Latency: time.Millisecond}, nil
+	}
+	if _, err := New(r, path).FindJunk(context.Background(), Options{Profile: "dns", MaxAttempts: 1}, nil); err == nil {
+		t.Fatal("expected FindJunk failure")
+	}
+	r.measure, r.stopError = nil, nil
+	if err := New(r, path).Recover(context.Background()); err != nil {
+		t.Fatalf("Recover failed: %v", err)
+	}
+	if r.state.Running || r.state.Mimicry != original || r.state.Jitter != testControl {
+		t.Fatalf("router not restored before check: %+v", r.state)
+	}
+}

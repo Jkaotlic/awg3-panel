@@ -202,6 +202,34 @@ class ObfuscationBridge(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
+    def test_stopped_lab_accepts_error_broken_and_prefixed_routes(self):
+        for state in ("error", "broken"):
+            manager = Manager()
+            manager.tunnel["state"] = state
+            bridge.stopped_lab(manager.tunnel, LAB, NAME)
+        manager = Manager()
+        manager.tunnel["ispInterface"] = "wan:ppp0"
+        bridge.stopped_lab(manager.tunnel, LAB, NAME)
+
+    def test_read_upstream_flushes_sse_without_trailing_blank_line_and_ignores_bool_id(self):
+        class FakeSSE:
+            def __init__(self, lines):
+                self._lines = list(lines)
+
+            def getheader(self, name, default=""):
+                return "text/event-stream" if name.lower() == "content-type" else default
+
+            def readline(self, _limit):
+                return self._lines.pop(0) if self._lines else b""
+
+        resp = FakeSSE([
+            b'data: {"jsonrpc":"2.0","id":true,"result":{}}\n',
+            b"\n",
+            b'data: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n',
+        ])
+        payload = bridge.read_upstream(resp, 4096, request_id=1)
+        self.assertEqual(payload, {"jsonrpc": "2.0", "id": 1, "result": {"ok": True}})
+
 
 if __name__ == "__main__":
     unittest.main()

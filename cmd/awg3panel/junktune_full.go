@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -88,6 +90,10 @@ func configureJunkTune(server *web.Server, cfg *config.Config, reg *issuer.Regis
 		}, nil
 	}
 	server.EnableJunkTune(ifaceID, peerID, engine, func(ctx context.Context, full bool) (web.JunkTuneProfile, error) {
+		if err := engine.Recover(ctx); err != nil {
+			log.Printf("автоподбор %s/%s: восстановление перед проверкой не удалось: %v", ifaceID, peerID, err)
+			return web.JunkTuneProfile{}, err
+		}
 		peers, err := svc.List()
 		if err != nil {
 			return web.JunkTuneProfile{}, err
@@ -130,7 +136,18 @@ func configureJunkTune(server *web.Server, cfg *config.Config, reg *issuer.Regis
 }
 
 func readTuneToken(variable string) (string, error) {
-	f, err := os.Open(os.Getenv(variable))
+	path := os.Getenv(variable)
+	if path == "" {
+		return "", fmt.Errorf("не задан %s", variable)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("не удалось открыть %s", variable)
+	}
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		return "", fmt.Errorf("файл %s должен быть обычным файлом с правами не шире 0600", variable)
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("не удалось открыть %s", variable)
 	}

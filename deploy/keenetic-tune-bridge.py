@@ -7,9 +7,11 @@ import hmac
 import http.client
 import ipaddress
 import json
+import os
 import re
 import select
 import socket
+import stat
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -285,21 +287,34 @@ def read_upstream(response, limit, request_id=None):
     remaining, event = limit, []
     while remaining:
         line = response.readline(remaining + 1)
-        require(line and len(line) <= remaining)
+        if not line:
+            break
+        require(len(line) <= remaining)
         remaining -= len(line)
         if line.startswith(b"data:"):
             event.append(line[5:].strip())
         elif not line.strip() and event:
             payload = read_json(b"\n".join(event))
-            if isinstance(payload, dict) and payload.get("id") == request_id:
+            if isinstance(payload, dict) and type(payload.get("id")) is int and payload["id"] == request_id:
                 return payload
             event = []
+    if event:
+        payload = read_json(b"\n".join(event))
+        if isinstance(payload, dict) and type(payload.get("id")) is int and payload["id"] == request_id:
+            return payload
     raise ContractError()
 
 
 def read_private_text(path):
-    require(path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o077 == 0)
-    return path.read_text().strip()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_mode & 0o077 == 0 and st.st_size <= 4096)
+        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+            return handle.read(4097).strip()
+    finally:
+        os.close(fd)
 
 
 def rest_headers(directory):
@@ -364,7 +379,7 @@ def stopped_lab(detail, lab, name):
     require(isinstance(detail, dict) and detail.get("id") == lab and detail.get("name") == name)
     require(detail.get("type") == "awg" and detail.get("backend") == "kernel")
     require(detail.get("enabled") is False and detail.get("defaultRoute") is False)
-    require(detail.get("state") in ("disabled", "disconnected", "stopped", "not_created"))
+    require(detail.get("state") in ("disabled", "disconnected", "stopped", "not_created", "error", "broken"))
     require(detail.get("obfuscator") is None)
     state = detail.get("stateInfo")
     require(isinstance(state, dict) and state.get("interfaceUp") is False)
@@ -375,7 +390,7 @@ def stopped_lab(detail, lab, name):
         and type(state.get("processPID")) is int and state["processPID"] == 0
     ))
     route = detail.get("ispInterface")
-    require(isinstance(route, str) and (route == "" or re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", route)))
+    require(isinstance(route, str) and (route == "" or re.fullmatch(r"(?:wan:)?[A-Za-z0-9_.-]{1,32}", route)))
     require(route != "none")
     peer = detail.get("peer")
     require(isinstance(peer, dict))
@@ -478,6 +493,11 @@ class Bridge(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def log_error_status(self, status, detail=""):
+        path_only = self.path.split("?", 1)[0]
+        suffix = f" ({detail})" if detail else ""
+        print(f"keenetic-tune-bridge: {self.command} {path_only} -> HTTP {status}{suffix}", file=sys.stderr)
+
     def reply(self, status, payload=None, session=None):
         encoded = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         self.send_response(status)
@@ -573,8 +593,10 @@ class Bridge(BaseHTTPRequestHandler):
                     conn, endpoint, query, headers, tool, document, lab, token)
             return self.reply(status, payload, response_session)
         except BridgeBusy:
+            self.log_error_status(409, "BridgeBusy")
             return self.reply(409)
-        except (ValueError, UnicodeError, RecursionError, TypeError, AttributeError, OSError, http.client.HTTPException):
+        except (ValueError, UnicodeError, RecursionError, TypeError, AttributeError, OSError, http.client.HTTPException) as exc:
+            self.log_error_status(502, type(exc).__name__)
             return self.reply(502)
         finally:
             conn.close()
@@ -608,8 +630,10 @@ class Bridge(BaseHTTPRequestHandler):
             with mutation(self.server.mutation_lock):
                 result = update_obfuscation(exchange, lab, name, document)
         except BridgeBusy:
+            self.log_error_status(409, "BridgeBusy")
             return self.reply(409)
-        except (ValueError, RecursionError, TypeError, AttributeError, OSError, http.client.HTTPException):
+        except (ValueError, RecursionError, TypeError, AttributeError, OSError, http.client.HTTPException) as exc:
+            self.log_error_status(502, type(exc).__name__)
             return self.reply(502)
         return self.reply(200, result)
 
@@ -641,16 +665,21 @@ class Bridge(BaseHTTPRequestHandler):
     do_POST = dispatch
 
 
+class BridgeServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage: keenetic-tune-bridge.py PRIVATE_CONFIG_DIRECTORY")
     directory = Path(sys.argv[1])
     try:
         upstream = ipaddress.ip_address(read_private_text(directory / "router-host"))
-        require(upstream.version == 4 and upstream.is_private and not upstream.is_loopback)
+        require(upstream.version == 4 and upstream.is_private and not upstream.is_loopback
+                and not upstream.is_link_local and not upstream.is_unspecified)
     except (OSError, ValueError):
         raise SystemExit("Invalid bridge router configuration") from None
-    with ThreadingHTTPServer(("127.0.0.1", 12224), Bridge) as server:
+    with BridgeServer(("127.0.0.1", 12224), Bridge) as server:
         server.directory = directory
         server.upstream = str(upstream)
         server.mutation_lock = Lock()

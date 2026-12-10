@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/Jkaotlic/awg3-panel/internal/issuer"
 	"github.com/Jkaotlic/awg3-panel/internal/store"
 )
 
@@ -36,31 +37,12 @@ func Generate(rnd io.Reader) (Preset, error) {
 		return p, fmt.Errorf("preset entropy unavailable")
 	}
 	p.Padding = 27 + int(n.Int64())
-	for i := range p.Headers {
-		found := false
-		for attempt := 0; attempt < 128; attempt++ {
-			n, err := rand.Int(rnd, big.NewInt(1<<32-25004))
-			if err != nil {
-				return Preset{}, fmt.Errorf("preset entropy unavailable")
-			}
-			b := Band{Low: uint32(n.Uint64() + 5)}
-			b.High = b.Low + 24999
-			overlap := false
-			for j := 0; j < i; j++ {
-				if b.Low <= p.Headers[j].High && b.High >= p.Headers[j].Low {
-					overlap = true
-					break
-				}
-			}
-			if !overlap {
-				p.Headers[i] = b
-				found = true
-				break
-			}
-		}
-		if !found {
-			return Preset{}, fmt.Errorf("cannot generate distinct header bands")
-		}
+	ranges, err := issuer.GenerateHRanges(rnd)
+	if err != nil {
+		return Preset{}, fmt.Errorf("preset entropy unavailable")
+	}
+	for i, r := range ranges {
+		p.Headers[i] = Band{Low: r.Lo, High: r.Hi}
 	}
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(rnd, key); err != nil {

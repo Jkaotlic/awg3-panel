@@ -21,12 +21,15 @@ import (
 
 const (
 	requestTimeout  = 12 * time.Second
-	probeTimeout    = 24 * time.Second
+	controlTimeout  = 26 * time.Second
+	probeTimeout    = 20 * time.Second
 	probeSeparation = 350 * time.Millisecond
 	probeCount      = 2
 	statsTimeout    = 3 * time.Second
 	statsPoll       = 250 * time.Millisecond
 	startTimeSkew   = 2 * time.Second
+	busyRetryCount  = 3
+	busyRetryDelay  = 1500 * time.Millisecond
 )
 
 var (
@@ -146,7 +149,7 @@ func New(cfg Config) (*Router, error) {
 		transport.Proxy = nil
 	}
 	return &Router{config: cfg, base: *base, client: &http.Client{
-		Timeout: requestTimeout, Transport: transport,
+		Transport: transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -158,7 +161,7 @@ func localHTTPHost(host string) bool {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)
-	return err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+	return err == nil && (ip.IsPrivate() || ip.IsLoopback())
 }
 
 func validToken(token string) bool {
@@ -336,7 +339,10 @@ func (r *Router) Start(ctx context.Context) error {
 	}
 	r.trial = nil
 	requestedAt := time.Now()
-	if err := r.control(ctx, "start"); err != nil {
+	controlCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+	err = r.control(controlCtx, "start")
+	cancel()
+	if err != nil {
 		return err
 	}
 	after, err := r.waitForState(ctx, true)
@@ -371,11 +377,27 @@ func (r *Router) Stop(ctx context.Context) error {
 	if !current.snapshot.Running && !current.snapshot.Enabled && inactiveState(current.details.State) {
 		return nil
 	}
-	if err := r.control(ctx, "stop"); err != nil {
+	if err := r.retryOnBusy(ctx, func() error {
+		controlCtx, cancel := context.WithTimeout(ctx, controlTimeout)
+		defer cancel()
+		return r.control(controlCtx, "stop")
+	}); err != nil {
 		return err
 	}
 	_, err = r.waitForState(ctx, false)
 	return err
+}
+
+func (r *Router) retryOnBusy(ctx context.Context, fn func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := fn()
+		if err == nil || attempt >= busyRetryCount || !isBusyError(err) {
+			return err
+		}
+		if waitErr := wait(ctx, busyRetryDelay); waitErr != nil {
+			return waitErr
+		}
+	}
 }
 
 func (r *Router) waitForState(ctx context.Context, running bool) (observedTunnel, error) {
@@ -465,7 +487,8 @@ func (r *Router) waitForProbeTraffic(ctx context.Context, before observedTunnel)
 		}
 		if err == nil {
 			handshake := parseTimestamp(after.listed.LastHandshake)
-			if !handshake.Before(r.trial.earliestHandshake) && handshake.After(r.trial.previousHandshake) &&
+			if !handshake.Before(r.trial.earliestHandshake) &&
+				!handshake.Before(r.trial.previousHandshake) &&
 				*after.listed.Rx > *before.listed.Rx && *after.listed.Tx > *before.listed.Tx {
 				return after, true, nil
 			}

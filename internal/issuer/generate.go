@@ -112,6 +112,12 @@ func (r HRange) String() string {
 // четверти — поэтому пересечься полосы не могут по построению, а не потому
 // что мы это потом проверили. Пересечение сервер отвергает на старте, и
 // генератор, способный его выдать, был бы генератором нерабочих конфигов.
+// GenerateHRanges строит четыре непересекающиеся полосы H1..H4 в допустимом
+// signed-int32 пространстве 5…2147483647 (узкие H1..H3 и широкая H4).
+func GenerateHRanges(rnd io.Reader) ([4]HRange, error) {
+	return hRanges(rnd)
+}
+
 func hRanges(rnd io.Reader) ([4]HRange, error) {
 	const minH, maxH = 5, 2147483647
 	const quarter = (maxH - minH) / 4

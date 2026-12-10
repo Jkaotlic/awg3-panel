@@ -221,3 +221,57 @@ func TestCompletedInstallDoesNotRestoreStaleFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletedPrepareRemovesStagingAndAllowsCredentialAndPanelRotation(t *testing.T) {
+	o := setupOptions(t)
+	if _, err := Prepare(o, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	bootDir := filepath.Dir(target(o.Root, ManifestPath))
+	entries, err := os.ReadDir(bootDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ent := range entries {
+		if strings.HasPrefix(ent.Name(), ".stage-") {
+			t.Fatalf("staging directory with plaintext secrets remained after completion: %s", ent.Name())
+		}
+	}
+	// Removing credentials file and updating panel config (password rotation / iface attach)
+	// must not break Verify or subsequent Prepare.
+	if err := os.Remove(target(o.Root, CredentialsPath)); err != nil {
+		t.Fatal(err)
+	}
+	panelPath := target(o.Root, PanelPath)
+	rawPanel, err := os.ReadFile(panelPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedPanel := string(rawPanel) + "\n# rotated password / attached iface\n"
+	if err := os.WriteFile(panelPath, []byte(updatedPanel), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(o.Root); err != nil {
+		t.Fatalf("Verify failed after removing credentials and editing panel config: %v", err)
+	}
+	if _, err := Prepare(o, rand.Reader); err != nil {
+		t.Fatalf("Prepare failed after removing credentials and editing panel config: %v", err)
+	}
+	if _, err := os.Stat(target(o.Root, CredentialsPath)); !os.IsNotExist(err) {
+		t.Fatal("Prepare recreated deleted credentials file")
+	}
+}
+
+func TestPrepareDryRunChecksPrivatePermissionsOnExistingFiles(t *testing.T) {
+	o := setupOptions(t)
+	if _, err := Prepare(o, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target(o.Root, ServerPath), 0644); err != nil {
+		t.Fatal(err)
+	}
+	o.DryRun = true
+	if _, err := Prepare(o, rand.Reader); err == nil {
+		t.Fatal("DryRun accepted world-readable secret file (0644)")
+	}
+}

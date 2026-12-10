@@ -200,8 +200,42 @@ func checkContent(path string, b []byte, e entry, completed bool) error {
 		}
 		return nil // operator changes through the panel are legitimate
 	}
+	if completed && path == PanelPath {
+		c, err := config.Parse(b)
+		if err != nil {
+			return errors.New("invalid managed panel configuration")
+		}
+		for _, iface := range c.Interfaces {
+			if iface.Interface == "awgtop" && iface.Config == ServerPath {
+				return nil
+			}
+		}
+		return errors.New("managed panel configuration lost awgtop interface")
+	}
+	if completed && path == CredentialsPath {
+		return nil // operator may rotate or delete initial credentials notice
+	}
 	if digest(b) != e.SHA256 {
 		return errors.New("managed file changed; refusing to overwrite")
+	}
+	return nil
+}
+
+func removeStageDirs(root string, m manifest) error {
+	bootDir := filepath.Dir(target(root, ManifestPath))
+	seen := make(map[string]bool)
+	for _, e := range m.Files {
+		stageDir := filepath.Dir(filepath.FromSlash(e.Stage))
+		if stageDir == "." || !strings.HasPrefix(stageDir, ".stage-") || strings.ContainsRune(stageDir, filepath.Separator) {
+			continue
+		}
+		if seen[stageDir] {
+			continue
+		}
+		seen[stageDir] = true
+		if err := os.RemoveAll(filepath.Join(bootDir, stageDir)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -234,6 +268,11 @@ func Verify(root string) error {
 		return err
 	}
 	for _, p := range paths {
+		if completed && p == CredentialsPath {
+			if _, err := os.Lstat(target(root, p)); os.IsNotExist(err) {
+				continue
+			}
+		}
 		if err := safePath(root, p); err != nil {
 			return err
 		}
@@ -321,12 +360,18 @@ func Prepare(o Options, rnd io.Reader) (Result, error) {
 		b, e := os.ReadFile(target(o.Root, path))
 		if os.IsNotExist(e) {
 			if completed {
+				if path == CredentialsPath {
+					continue
+				}
 				return result, fmt.Errorf("completed installation lost %s; restore a current backup instead of stale staging data", path)
 			}
 			continue
 		}
 		if e != nil {
 			return result, e
+		}
+		if err := privateFile(o.Root, path); err != nil {
+			return result, fmt.Errorf("%s: %w", path, err)
 		}
 		if err := checkContent(path, b, m.Files[path], completed); err != nil {
 			return result, fmt.Errorf("%s: %w", path, err)
@@ -338,6 +383,9 @@ func Prepare(o Options, rnd io.Reader) (Result, error) {
 	ordered := append([]string{}, paths...)
 	sort.Strings(ordered)
 	for _, path := range ordered {
+		if completed && path == CredentialsPath {
+			continue
+		}
 		if _, err := os.Lstat(target(o.Root, path)); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
@@ -371,6 +419,9 @@ func Prepare(o Options, rnd io.Reader) (Result, error) {
 		if err := newFile(target(o.Root, CompletePath), []byte("prepared-v1\n")); err != nil {
 			return result, err
 		}
+	}
+	if err := removeStageDirs(o.Root, m); err != nil {
+		return result, err
 	}
 	return result, nil
 }

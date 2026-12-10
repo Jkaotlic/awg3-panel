@@ -3,6 +3,7 @@ package junktune
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Jkaotlic/awg3-panel/internal/issuer"
@@ -51,8 +52,8 @@ func TestFindJunkCandidatesKeepControlAndRotateDomains(t *testing.T) {
 		}
 		seen[candidate.Parameters] = true
 		j := candidate.Jitter
-		if j.Jc < 4 || j.Jc > 6 || j.Jmin < 10 || j.Jmin > 50 || j.Jmax-j.Jmin < 20 || j.Jmax-j.Jmin > 100 {
-			t.Errorf("jitter out of the upstream ranges: %+v", j)
+		if j.Jc < 4 || j.Jc > 7 || j.Jmin < 64 || j.Jmin > 150 || j.Jmax-j.Jmin < 200 || j.Jmax-j.Jmin > 600 || j.Jmax >= initial.MTU {
+			t.Errorf("jitter out of issuer ranges: %+v", j)
 		}
 	}
 }
@@ -78,5 +79,16 @@ func TestFindJunkNoneClearsEveryCPSPacket(t *testing.T) {
 	got, err := generateFindJunkCandidates(Options{Profile: "none", MaxAttempts: 1}, initial)
 	if err != nil || len(got) != 2 || got[1].Profile != "none" || got[1].CPS != [5]string{} {
 		t.Fatalf("none generated %d candidates, error %v", len(got), err)
+	}
+}
+
+func TestFindJunkRandomRetriesOversizedSIPWithLongCustomDomain(t *testing.T) {
+	initial := Snapshot{MTU: 1280}
+	longDomain := strings.Repeat("a", 50) + ".example.com"
+	got, err := generateFindJunkCandidates(Options{
+		Profile: "random", HostPreset: "custom", Domains: longDomain, MaxAttempts: 15,
+	}, initial)
+	if err != nil || len(got) != 16 {
+		t.Fatalf("random failed with long custom domain (%d chars): %d candidates, err=%v", len(longDomain), len(got), err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -166,6 +167,7 @@ func (t *junkTuneHTTP) run(ctx context.Context, job *junkTuneJob) {
 	bound := err == nil
 	var message string
 	if err != nil {
+		log.Printf("автоподбор %s/%s: ошибка проверки привязки: %v", t.iface, t.peer, err)
 		message = "Проверка привязки не прошла. Сверьте тестовый профиль с конфигом пира и доступность AWG Manager."
 	} else {
 		progress := func(partial junktune.Result) {
@@ -184,11 +186,14 @@ func (t *junkTuneHTTP) run(ctx context.Context, job *junkTuneJob) {
 	switch {
 	case err == nil:
 	case canceled:
+		log.Printf("автоподбор %s/%s: подбор отменён", t.iface, t.peer)
 		message = "Подбор отменён."
 	case timedOut:
+		log.Printf("автоподбор %s/%s: подбор остановлен по тайм-ауту", t.iface, t.peer)
 		message = "Подбор остановлен по тайм-ауту."
 	default:
 		if message == "" {
+			log.Printf("автоподбор %s/%s: сбой прогона: %v", t.iface, t.peer, err)
 			message = "Подбор прервался. Проверьте состояние тестового туннеля и повторите. Незавершённый сеанс восстанавливается перед новым прогоном."
 		}
 	}
@@ -205,6 +210,7 @@ func (t *junkTuneHTTP) run(ctx context.Context, job *junkTuneJob) {
 			applied = &index
 			profile = profile.saved(params, true)
 		} else {
+			log.Printf("автоподбор %s/%s: ошибка автосохранения попытки %d: %v", t.iface, t.peer, index, applyErr)
 			message = "Подбор завершён. Автоматическое сохранение не удалось."
 		}
 	}

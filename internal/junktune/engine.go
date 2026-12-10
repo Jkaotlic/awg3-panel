@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,8 +22,8 @@ const (
 	candidateCount = 4
 	trialCount     = 3
 	maxDraws       = 64
-	runTimeout     = 6 * time.Minute
-	trialTimeout   = 25 * time.Second
+	runTimeout     = 12 * time.Minute
+	trialTimeout   = 45 * time.Second
 	restoreTimeout = 30 * time.Second
 )
 
@@ -89,6 +90,27 @@ func New(router Router, journalPath string) *Engine {
 	return &Engine{router: router, journalPath: journalPath}
 }
 
+// Recover restores any unfinished tuning session recorded in the journal under
+// the engine's cross-process lock before inspecting or binding baseline state.
+func (e *Engine) Recover(ctx context.Context) error {
+	if e.router == nil || !filepath.IsAbs(e.journalPath) {
+		return errors.New("автоподбор: требуется тестовый туннель и абсолютный путь журнала")
+	}
+	if err := os.MkdirAll(filepath.Dir(e.journalPath), 0o700); err != nil {
+		return fmt.Errorf("автоподбор: каталог журнала: %w", err)
+	}
+	lock, err := filelock.Try(e.journalPath + ".lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := e.recover(ctx); err != nil {
+		log.Printf("автоподбор: ошибка восстановления предыдущего сеанса: %v", err)
+		return fmt.Errorf("%w: предыдущий сеанс: %w", ErrRestore, err)
+	}
+	return nil
+}
+
 // Run holds a durable local lock through recovery, measurement and restoration.
 // Progress receives a snapshot after each trial and before a recommendation is made.
 func (e *Engine) Run(ctx context.Context, progress func(Result)) (Result, error) {
@@ -130,6 +152,7 @@ func (e *Engine) run(ctx context.Context, options *Options, progress func(Result
 	defer lock.Close()
 
 	if err := e.recover(ctx); err != nil {
+		log.Printf("автоподбор: ошибка восстановления предыдущего сеанса: %v", err)
 		return result, fmt.Errorf("%w: предыдущий сеанс: %w", ErrRestore, err)
 	}
 	initial, err := e.snapshot(ctx)
@@ -272,13 +295,11 @@ func (e *Engine) measure(ctx context.Context, j journal, recorded func(Measureme
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
 		defer cancel()
 		if restoreErr := e.restore(restoreCtx, j); restoreErr != nil {
+			log.Printf("автоподбор: ошибка отката тестового туннеля: %v", restoreErr)
 			err = errors.Join(err, fmt.Errorf("%w: %w", ErrRestore, restoreErr))
 		}
 	}()
 	if j.inFlight() != j.original() {
-		if err := e.expect(ctx, j, j.original(), false); err != nil {
-			return err
-		}
 		if err := routerError("установка параметров пробы", e.change(ctx, j, j.inFlight())); err != nil {
 			return err
 		}
@@ -315,10 +336,11 @@ func (e *Engine) trial(ctx context.Context, j journal) (Measurement, error) {
 		return Measurement{}, err
 	}
 	m, err := e.router.Probe(trialCtx)
-	if errors.Is(trialCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+	if (errors.Is(err, context.DeadlineExceeded) || errors.Is(trialCtx.Err(), context.DeadlineExceeded)) && ctx.Err() == nil {
 		m, err = Measurement{}, nil
 	}
 	if err := routerError("замер тестового туннеля", err); err != nil {
+		log.Printf("автоподбор: %v", err)
 		return Measurement{}, err
 	}
 	if m.Success && m.Latency < 0 {

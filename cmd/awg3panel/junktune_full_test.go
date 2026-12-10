@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -66,5 +67,17 @@ Endpoint = 203.0.113.10:3478
 	router.WireFingerprint[0]++
 	if changed, err := tuneProfileVersion(conf, router, false); err != nil || changed.Fingerprint == baseline.Fingerprint {
 		t.Fatalf("router settings did not invalidate the measurement: %v", err)
+	}
+}
+
+func TestReadTuneTokenRejectsWorldReadableOrSymlink(t *testing.T) {
+	dir := t.TempDir()
+	secret := dir + "/token"
+	if err := os.WriteFile(secret, []byte("secret-token-value\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWG3PANEL_TEST_TOKEN_FILE", secret)
+	if _, err := readTuneToken("AWG3PANEL_TEST_TOKEN_FILE"); err == nil {
+		t.Fatal("accepted world-readable token file")
 	}
 }

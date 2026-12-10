@@ -27,7 +27,17 @@ func (e httpStatusError) Error() string {
 	return fmt.Sprintf("AWG Manager вернул HTTP %d", e.code)
 }
 
+func isBusyError(err error) bool {
+	var statusErr httpStatusError
+	return errors.As(err, &statusErr) && statusErr.code == http.StatusConflict
+}
+
 func (r *Router) request(ctx context.Context, method, path string, query url.Values, token string, body []byte) (*http.Response, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+	}
 	target := r.base
 	target.Path, target.RawQuery = path, query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), bytes.NewReader(body))
@@ -52,6 +62,12 @@ func (r *Router) request(ctx context.Context, method, path string, query url.Val
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
+		if errors.Is(err, context.Canceled) {
+			return nil, context.Canceled
 		}
 		return nil, errors.New("не удалось связаться с AWG Manager")
 	}

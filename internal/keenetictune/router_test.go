@@ -705,3 +705,100 @@ func TestReadRPCResponseHandlesSSEWithoutTrailingBlankLine(t *testing.T) {
 		t.Fatalf("unexpected result: %s", msg.Result)
 	}
 }
+
+func TestRouterRetries409OnStopAndAllowsSameSecondHandshakeWithTrafficGrowth(t *testing.T) {
+	r, f := makeRouter(t)
+	stopConflicts := 0
+	origRT := r.client.Transport
+	r.client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/mcp" {
+			b, _ := io.ReadAll(req.Body)
+			req.Body = io.NopCloser(strings.NewReader(string(b)))
+			if strings.Contains(string(b), `"action":"stop"`) && stopConflicts < 2 {
+				stopConflicts++
+				rec := httptest.NewRecorder()
+				rec.WriteHeader(http.StatusConflict)
+				return rec.Result(), nil
+			}
+		}
+		return origRT.RoundTrip(req)
+	})
+	now := time.Now().UTC().Truncate(time.Second)
+	f.startedAt = now.Add(-2 * time.Second)
+	f.handshake = now
+	ctx := context.Background()
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate handshake happening in the exact same 1-second bucket as previousHandshake,
+	// while traffic counters advance.
+	f.staleHandshake = true
+	f.handshake = r.trial.previousHandshake
+	res, err := r.Probe(ctx)
+	if err != nil || !res.Success {
+		t.Fatalf("expected Probe to accept same-second handshake with RX/TX growth, got %+v, err=%v", res, err)
+	}
+	if err := r.Stop(ctx); err != nil {
+		t.Fatalf("expected Stop to retry 409 BridgeBusy and succeed, got: %v", err)
+	}
+	if stopConflicts != 2 {
+		t.Fatalf("expected 2 busy retries, got %d", stopConflicts)
+	}
+}
+
+func TestRouterDirectModeHardeningAndIsolationChecks(t *testing.T) {
+	if _, err := New(Config{
+		BaseURL: "http://169.254.169.254:2222", MCPToken: testMCPToken, RESTToken: testRESTToken,
+		TunnelID: testTunnelID, ExpectedName: testName, ExpectedEndpoint: testEndpoint,
+	}); err == nil {
+		t.Fatal("accepted unencrypted link-local HTTP URL")
+	}
+
+	r, f := makeRouter(t)
+	// Direct mode must reject oversized CPS (> MaxSignatureChars or > MTU).
+	oversized := junktune.Parameters{
+		Jitter: issuer.Jitter{Jc: 4, Jmin: 64, Jmax: 300},
+		CPS:    [5]string{"<r 1000><r 300>"},
+	}
+	if err := r.SetObfuscation(context.Background(), oversized); err == nil || f.restWrites != 0 {
+		t.Fatalf("direct mode accepted CPS exceeding MTU: %v, writes=%d", err, f.restWrites)
+	}
+	tooLongText := junktune.Parameters{
+		Jitter: issuer.Jitter{Jc: 4, Jmin: 64, Jmax: 300},
+		CPS:    [5]string{strings.Repeat("<r 1>", 701)},
+	}
+	if err := r.SetObfuscation(context.Background(), tooLongText); err == nil || f.restWrites != 0 {
+		t.Fatalf("direct mode accepted CPS exceeding MaxSignatureChars: %v, writes=%d", err, f.restWrites)
+	}
+	// Lab routing through another tunnel's NDMS/interface name must be rejected even when ExpectedRoute == "".
+	r2, f2 := makeRouter(t)
+	origRT := r2.client.Transport
+	r2.client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/api/tunnels/list" {
+			body, _ := json.Marshal(map[string]any{
+				"success": true,
+				"data": []map[string]any{
+					{
+						"id": testTunnelID, "name": testName, "backend": "kernel", "awgVersion": "awg3.1",
+						"status": "stopped", "enabled": false, "defaultRoute": false, "endpoint": testEndpoint,
+						"ispInterface": "OpkgTun7", "interfaceName": "opkgtun9", "ndmsName": "OpkgTun9",
+						"hasAddressConflict": false, "rxBytes": 0, "txBytes": 0,
+					},
+					{
+						"id": "other7", "name": "Other", "backend": "kernel", "awgVersion": "awg3.1",
+						"ispInterface": "", "interfaceName": "opkgtun7", "ndmsName": "OpkgTun7",
+					},
+				},
+			})
+			rec := httptest.NewRecorder()
+			rec.WriteHeader(http.StatusOK)
+			_, _ = rec.Body.Write(body)
+			return rec.Result(), nil
+		}
+		return origRT.RoundTrip(req)
+	})
+	f2.route = "OpkgTun7"
+	if _, err := r2.Snapshot(context.Background()); err == nil {
+		t.Fatal("accepted lab tunnel routing through another tunnel's NDMSName")
+	}
+}

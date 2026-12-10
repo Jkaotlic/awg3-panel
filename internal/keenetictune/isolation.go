@@ -40,8 +40,18 @@ func (r *Router) checkIsolation(ctx context.Context, t observedTunnel) error {
 		})
 	}
 	for _, other := range t.all {
-		if other.ID != r.config.TunnelID && refersToTunnel(other.ISPInterface) {
+		if other.ID == r.config.TunnelID {
+			continue
+		}
+		if refersToTunnel(other.ISPInterface) {
 			return errors.New("другой туннель использует тестовый туннель как маршрут выхода")
+		}
+		if route := strings.TrimSpace(t.details.ISPInterface); route != "" {
+			for _, otherName := range []string{other.InterfaceName, other.NDMSName} {
+				if otherName != "" && strings.EqualFold(route, otherName) {
+					return errors.New("тестовый туннель использует другой туннель как маршрут выхода")
+				}
+			}
 		}
 	}
 

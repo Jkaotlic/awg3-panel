@@ -81,9 +81,11 @@ case "${1:-}" in
     rule filter AWG3P_IN -d "$AWG_PANEL" -p tcp --dport 8081 -j DROP
     rule filter AWG3P_FWD -i "$AWG_IFACE" -o "$AWG_IFACE" -j DROP
     rule filter AWG3P_FWD -i "$AWG_IFACE" -d 169.254.0.0/16 -j DROP
-    for private in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do rule filter AWG3P_FWD -i "$AWG_IFACE" -d "$private" -j DROP; done
+    for private in 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16; do rule filter AWG3P_FWD -i "$AWG_IFACE" -d "$private" -j DROP; done
     rule filter AWG3P_FWD -i "$AWG_IFACE" -o "$AWG_EGRESS" -s "$AWG_NETWORK" -j ACCEPT
     rule filter AWG3P_FWD -i "$AWG_EGRESS" -o "$AWG_IFACE" -d "$AWG_NETWORK" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+    rule filter AWG3P_FWD -i "$AWG_IFACE" -j DROP
+    rule filter AWG3P_FWD -o "$AWG_IFACE" -j DROP
     rule nat AWG3P_NAT -s "$AWG_NETWORK" -o "$AWG_EGRESS" -j MASQUERADE
     rule mangle AWG3P_MSS -i "$AWG_IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
     rule mangle AWG3P_MSS -o "$AWG_IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu

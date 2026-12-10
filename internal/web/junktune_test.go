@@ -332,7 +332,9 @@ func TestJunkTuneHandlesWrappedContextErrorsAndChunkedEmptyBody(t *testing.T) {
 			s.EnableJunkTune("awg3", "lab", wrappedErrRunner{err: tc.err},
 				func(context.Context, bool) (web.JunkTuneProfile, error) { return web.JunkTuneProfile{}, nil },
 				func(context.Context, junktune.Parameters, bool, web.JunkTuneProfile) error { return nil },
-				func(context.Context, junktune.Parameters, bool, web.JunkTuneProfile) (string, string, error) { return "", "", nil },
+				func(context.Context, junktune.Parameters, bool, web.JunkTuneProfile) (string, string, error) {
+					return "", "", nil
+				},
 			)
 			handler := s.Handler()
 			start := doAuthed(t, handler, http.MethodPost, tunePath, strings.NewReader(tc.optionsBody))

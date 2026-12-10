@@ -12,8 +12,12 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$RESULT"
 case "$1 $2" in
  'release view') [[ "$FAKE_MODE" == existing-release ]]; exit $? ;;
- 'release create') touch "$RESULT.published"; exit 0 ;;
- 'api --method') [[ "$FAKE_MODE" != existing-tag && "$FAKE_MODE" != create-ref-fail ]]; exit $? ;;
+ 'release create')
+   if [[ "$FAKE_MODE" == release-create-fail ]]; then exit 1; fi
+   touch "$RESULT.published"; exit 0 ;;
+ 'api --method')
+   if [[ "$1 $2 $3" == 'api --method DELETE' ]]; then touch "$RESULT.deleted-tag"; exit 0; fi
+   [[ "$FAKE_MODE" != existing-tag && "$FAKE_MODE" != create-ref-fail ]]; exit $? ;;
  api*) [[ "$FAKE_MODE" == existing-tag ]]; exit $? ;;
  *) exit 9 ;;
 esac
@@ -23,10 +27,19 @@ export PATH="$work/bin:$PATH"
 cd "$work"
 printf 'bundle' >dist/awg3panel-linux-amd64.tar.gz
 (cd dist && sha256sum awg3panel-linux-amd64.tar.gz >awg3panel-linux-amd64.tar.gz.sha256)
-for mode in existing-release existing-tag create-ref-fail; do
-  rm -f "$RESULT.published"
+if FAKE_MODE=new bash "$ROOT/deploy/publish-release.sh" >"$work/log" 2>&1; then
+  echo 'missing release notes should fail before creating tag' >&2; exit 1
+fi
+[[ ! -e "$RESULT" ]] || { echo 'missing release notes called gh before failing' >&2; exit 1; }
+mkdir -p docs
+printf 'Release notes\n' >docs/RELEASE_NOTES.md
+for mode in existing-release existing-tag create-ref-fail release-create-fail; do
+  rm -f "$RESULT.published" "$RESULT.deleted-tag"
   if FAKE_MODE=$mode bash "$ROOT/deploy/publish-release.sh" >"$work/log" 2>&1; then echo "unsafe publication accepted: $mode" >&2; exit 1; fi
   [[ ! -e "$RESULT.published" ]]
+  if [[ "$mode" == release-create-fail && ! -e "$RESULT.deleted-tag" ]]; then
+    echo 'failed release creation left orphaned tag' >&2; exit 1
+  fi
 done
 FAKE_MODE=new bash "$ROOT/deploy/publish-release.sh" >"$work/log" 2>&1
 [[ -e "$RESULT.published" ]]

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"io"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestPersonalPresetMatchesWorkingServers(t *testing.T) {
-	for n := 0; n < 40; n++ {
+	for n := 0; n < 100; n++ {
 		p, err := Generate(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -22,8 +23,16 @@ func TestPersonalPresetMatchesWorkingServers(t *testing.T) {
 			t.Fatalf("padding %d", p.Padding)
 		}
 		for i, h := range p.Headers {
-			if h.Low < 5 || uint64(h.High)-uint64(h.Low)+1 != 25000 {
-				t.Fatal("invalid band")
+			if h.Low < 5 || h.High > math.MaxInt32 || h.Low > h.High {
+				t.Fatalf("H%d out of signed int32 protocol range: %+v", i+1, h)
+			}
+			width := uint64(h.High) - uint64(h.Low)
+			if i < 3 {
+				if width < 10_000 || width > 30_000 {
+					t.Fatalf("H%d handshake band width %d out of [10000, 30000]", i+1, width)
+				}
+			} else if width < 50_000_000 || width > 400_000_000 {
+				t.Fatalf("H4 transport band width %d out of [50M, 400M]", width)
 			}
 			for j := 0; j < i; j++ {
 				if h.Low <= p.Headers[j].High && h.High >= p.Headers[j].Low {

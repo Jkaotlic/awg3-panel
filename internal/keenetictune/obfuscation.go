@@ -9,6 +9,7 @@ import (
 
 	"github.com/Jkaotlic/awg3-panel/internal/issuer"
 	"github.com/Jkaotlic/awg3-panel/internal/junktune"
+	"github.com/Jkaotlic/awg3-panel/internal/warpsignature"
 )
 
 func (r *Router) SetObfuscation(ctx context.Context, params junktune.Parameters) error {
@@ -25,7 +26,7 @@ func (r *Router) SetObfuscation(ctx context.Context, params junktune.Parameters)
 		return nil
 	}
 	if !validJitter(params.Jitter, current.snapshot.MTU) || !validJitter(current.snapshot.Jitter, current.snapshot.MTU) ||
-		!validCPS(params.CPS) || !validCPS(current.snapshot.Mimicry) {
+		!validCPS(params.CPS, current.snapshot.MTU) || !validCPS(current.snapshot.Mimicry, current.snapshot.MTU) {
 		return errors.New("исходные или запрошенные параметры обфускации не прошли проверку")
 	}
 
@@ -34,7 +35,9 @@ func (r *Router) SetObfuscation(ctx context.Context, params junktune.Parameters)
 	if err != nil {
 		return err
 	}
-	if err := r.updateObfuscation(ctx, params, current.details.Interface.replaySafe, wire); err != nil {
+	if err := r.retryOnBusy(ctx, func() error {
+		return r.updateObfuscation(ctx, params, current.details.Interface.replaySafe, wire)
+	}); err != nil {
 		return err
 	}
 	after, err := r.observe(ctx)
@@ -87,13 +90,21 @@ func (r *Router) updateObfuscation(ctx context.Context, params junktune.Paramete
 	return nil
 }
 
-func validCPS(cps [5]string) bool {
+func validCPS(cps [5]string, mtu int) bool {
 	keys := [...]string{"I1", "I2", "I3", "I4", "I5"}
 	fields := make(map[string]string, len(keys))
+	totalChars := 0
 	for index, packet := range cps {
 		if packet != "" {
 			fields[keys[index]] = packet
+			totalChars += len(packet)
+			if mtu > 0 && warpsignature.ByteSize(packet)+48 > mtu {
+				return false
+			}
 		}
+	}
+	if totalChars > warpsignature.MaxSignatureChars {
+		return false
 	}
 	return issuer.ValidateExtra(fields) == nil
 }

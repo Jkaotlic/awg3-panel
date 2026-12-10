@@ -11,7 +11,7 @@ on:
       release_tag:
         description: Release tag (vX.Y.Z)
         type: string
-        default: v0.5.2
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -22,8 +22,20 @@ jobs:
       - name: Test release downloader
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea bash -c 'set -e; touch /run/awg3panel-disposable-test; for f in install.sh deploy/*.sh deploy/tests/*.sh; do bash -n "$f"; done; bash deploy/tests/installer.sh; bash deploy/tests/publish.sh'
+      - name: Determine bundle version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.publish }}" == "true" ]]; then
+            tag="${{ inputs.release_tag }}"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || { echo "Invalid release_tag: $tag" >&2; exit 1; }
+            echo "version=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build checked Linux bundle
-        run: docker build --build-arg VERSION="${GITHUB_SHA::12}" -f deploy/Dockerfile.build --target artifact --output type=local,dest=dist .
+        run: docker build --build-arg VERSION="${{ steps.meta.outputs.version }}" -f deploy/Dockerfile.build --target artifact --output type=local,dest=dist .
       - name: Full and readonly race tests
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea bash -c 'set -ex; go test -race ./... -count=1; go test -race -tags readonly ./... -count=1'
@@ -43,13 +55,13 @@ jobs:
             trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
             docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock awg3panel-smoke:ci
             docker exec "$name" touch /run/awg3panel-disposable-test
-            file="dist/awg3panel-linux-amd64-${GITHUB_SHA::12}.tar.gz"
+            file="dist/awg3panel-linux-amd64-${{ steps.meta.outputs.version }}.tar.gz"
             (cd dist && sha256sum -c "$(basename "$file").sha256")
             docker cp "$file" "$name:/root/bundle.tar.gz"
             docker cp deploy/tests/smoke.sh "$name:/root/smoke.sh"
             docker cp install.sh "$name:/root/release-install.sh"
             docker exec "$name" tar -xzf /root/bundle.tar.gz -C /root
-            docker exec "$name" bash /root/smoke.sh "/root/awg3panel-linux-amd64-${GITHUB_SHA::12}"
+            docker exec "$name" bash /root/smoke.sh "/root/awg3panel-linux-amd64-${{ steps.meta.outputs.version }}"
             docker rm -f "$name"
             trap - EXIT
           done
@@ -57,12 +69,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          file="dist/awg3panel-linux-amd64-${GITHUB_SHA::12}.tar.gz"
+          file="dist/awg3panel-linux-amd64-${{ steps.meta.outputs.version }}.tar.gz"
           mv "$file" dist/awg3panel-linux-amd64.tar.gz
           rm "$file.sha256"
           (cd dist && sha256sum awg3panel-linux-amd64.tar.gz > awg3panel-linux-amd64.tar.gz.sha256)
           install -m 0755 install.sh dist/install.sh
-          tar -xOzf dist/awg3panel-linux-amd64.tar.gz "awg3panel-linux-amd64-${GITHUB_SHA::12}/BUILD_INFO" > dist/BUILD_INFO
+          tar -xOzf dist/awg3panel-linux-amd64.tar.gz "awg3panel-linux-amd64-${{ steps.meta.outputs.version }}/BUILD_INFO" > dist/BUILD_INFO
       - name: Upload tested bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

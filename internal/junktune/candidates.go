@@ -1,6 +1,7 @@
 package junktune
 
 import (
+	crand "crypto/rand"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -16,14 +17,6 @@ const (
 	defaultFindJunkThreshold = 95
 	minFindJunkThreshold     = 50
 	maxFindJunkThreshold     = 100
-
-	// AWG Manager v2.20.6, internal/warpscout/findjunk.go.
-	junkCountMin = 4
-	junkCountMax = 6
-	junkSizeMin  = 10
-	junkSizeMax  = 50
-	junkSpanMin  = 20
-	junkSpanMax  = 100
 
 	// Allow for a UDP header and up to a full IPv6 base header. Use the same
 	// conservative bound for DNS endpoints because they can resolve to either IP family.
@@ -95,7 +88,7 @@ func generateFindJunkCandidates(opts Options, initial Snapshot) ([]Candidate, er
 		var added bool
 		for range maxCandidateDraws {
 			candidate, err := generateFindJunkCandidate(opts.Profile, domain, initial.MTU)
-			if errors.Is(err, errCPSExceedsMTU) && opts.Profile == warpsignature.ProfileRandom {
+			if (errors.Is(err, errCPSExceedsMTU) || errors.Is(err, warpsignature.ErrPacketsTooLarge)) && opts.Profile == warpsignature.ProfileRandom {
 				continue
 			}
 			if err != nil {
@@ -129,14 +122,21 @@ func candidateDomains(opts Options) []string {
 }
 
 func generateFindJunkCandidate(profile, domain string, mtu int) (Candidate, error) {
-	size := junkSizeMin + rand.IntN(junkSizeMax-junkSizeMin+1)
-	jitter := issuer.Jitter{
-		Jc:   junkCountMin + rand.IntN(junkCountMax-junkCountMin+1),
-		Jmin: size,
-		Jmax: size + junkSpanMin + rand.IntN(junkSpanMax-junkSpanMin+1),
+	var jitter issuer.Jitter
+	var jitterOK bool
+	for range maxCandidateDraws {
+		candidateJitter, err := issuer.GenerateJitter(crand.Reader)
+		if err != nil {
+			return Candidate{}, fmt.Errorf("генерация параметров пробы: %w", err)
+		}
+		if validateJitter(candidateJitter, mtu) == nil {
+			jitter = candidateJitter
+			jitterOK = true
+			break
+		}
 	}
-	if err := validateJitter(jitter, mtu); err != nil {
-		return Candidate{}, err
+	if !jitterOK {
+		return Candidate{}, fmt.Errorf("%w: параметры джиттера не помещаются в MTU %d", issuer.ErrInvalidInput, mtu)
 	}
 	signature, err := warpsignature.GenerateWithOptions(profile, warpsignature.GenerateOptions{Domain: domain})
 	if err != nil {
