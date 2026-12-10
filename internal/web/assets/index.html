@@ -18,11 +18,11 @@
     </div>
     {{if not .ReadOnly}}
     <nav id="tabs" aria-label="Разделы панели">
-      <button type="button" data-tab="peers" class="active">Подключения</button>
-      <button type="button" data-tab="junktune">Автоподбор Keenetic</button>
-      <button type="button" data-tab="defaults">Настройки по умолчанию</button>
-      <button type="button" data-tab="manage">Интерфейсы</button>
-      <button type="button" data-tab="newiface">Новый интерфейс</button>
+      <button type="button" data-tab="peers" class="active"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Подключения</span></button>
+      <button type="button" data-tab="junktune"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg><span>Автоподбор Keenetic</span></button>
+      <button type="button" data-tab="defaults"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Настройки по умолчанию</span></button>
+      <button type="button" data-tab="manage"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg><span>Интерфейсы</span></button>
+      <button type="button" data-tab="newiface"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg><span>Новый интерфейс</span></button>
     </nav>
     {{else}}<span class="ro">режим только чтения</span>{{end}}
   </aside>
@@ -39,6 +39,7 @@
       </div>
       <div class="topright">
         <span id="updated"></span>
+        <button class="ib" id="themetoggle" type="button" aria-label="Переключить тему" aria-pressed="false" title="Переключить тему"><svg class="theme-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="theme-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
         <button class="ib" id="reload" type="button" aria-label="Обновить данные" title="Обновить данные"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 6.3"></path><path d="M20 5v6h-6"></path></svg></button>
       </div>
     </header>
@@ -200,14 +201,16 @@
         <label>Сигнатуры и дополнительные поля
           <textarea name="extra" rows="3" placeholder="I1 = &lt;r 2&gt;&lt;b 0x8580…&gt;"></textarea>
           <!-- Автопрофиль определяет сервер по текущему порту. -->
-          <select id="editi1profile" aria-label="Профиль мимикрии для генерации I1">
-            <option value="">Авто по порту</option>
-            <option value="quic">QUIC (443)</option>
-            <option value="dns">DNS (53)</option>
-            <option value="stun">STUN (3478)</option>
-            <option value="sip">SIP (5060, эксперимент)</option>
-          </select>
-          <button type="button" id="editgeni1">Сгенерировать I1</button>
+          <div class="i1-row">
+            <select id="editi1profile" aria-label="Профиль мимикрии для генерации I1">
+              <option value="">Авто по порту</option>
+              <option value="quic">QUIC (443)</option>
+              <option value="dns">DNS (53)</option>
+              <option value="stun">STUN (3478)</option>
+              <option value="sip">SIP (5060, эксперимент)</option>
+            </select>
+            <button type="button" id="editgeni1">Сгенерировать I1</button>
+          </div>
           <small>Генератор подставляет I1 в поле выше.</small>
         </label>
         <label><input type="checkbox" id="editexactcps"> Задать I1–I5 полностью
@@ -283,22 +286,26 @@
       <label>Интервал поддержания связи, сек. <input name="keepalive" placeholder="25"></label>
     </fieldset>
     <fieldset class="settings-card"><legend>Маскировка клиента</legend>
-      <label>Jc <input name="jc" inputmode="numeric" required></label>
-      <label>Jmin <input name="jmin" inputmode="numeric" required></label>
-      <label>Jmax <input name="jmax" inputmode="numeric" required></label>
+      <div class="triple-fields">
+        <label>Jc <input name="jc" inputmode="numeric" required></label>
+        <label>Jmin <input name="jmin" inputmode="numeric" required></label>
+        <label>Jmax <input name="jmax" inputmode="numeric" required></label>
+      </div>
       <button type="button" id="defaultsgenjitter">Сгенерировать мусорные пакеты</button>
       <small>Заполняет Jc, Jmin и Jmax. Чтобы использовать эти значения при выдаче конфигов, сохраните настройки.</small>
       <label>Дополнительные поля
         <textarea name="extra" rows="3" placeholder="I1 = &lt;r 2&gt;&lt;b 0x8580…&gt;"></textarea>
         <!-- Автопрофиль определяет сервер по текущему порту. -->
-        <select id="defaultsi1profile" aria-label="Профиль мимикрии для генерации I1">
-          <option value="">Авто по порту</option>
-          <option value="quic">QUIC (443)</option>
-          <option value="dns">DNS (53)</option>
-          <option value="stun">STUN (3478)</option>
-          <option value="sip">SIP (5060, эксперимент)</option>
-        </select>
-        <button type="button" id="defaultsgeni1">Сгенерировать I1</button>
+        <div class="i1-row">
+          <select id="defaultsi1profile" aria-label="Профиль мимикрии для генерации I1">
+            <option value="">Авто по порту</option>
+            <option value="quic">QUIC (443)</option>
+            <option value="dns">DNS (53)</option>
+            <option value="stun">STUN (3478)</option>
+            <option value="sip">SIP (5060, эксперимент)</option>
+          </select>
+          <button type="button" id="defaultsgeni1">Сгенерировать I1</button>
+        </div>
         <small>подставляет строку I1 = … в поле выше (заменяя прежнюю, если
           была) — не сохраняет; поле одностороннее, сервер его не хранит,
           можно выдавать и уже работающему интерфейсу. Профиль слева — по

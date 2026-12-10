@@ -477,7 +477,37 @@ document.getElementById("reload").onclick = () => {
 };
 
 
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement?.setAttribute?.("data-theme", next);
+  const toggle = document.getElementById("themetoggle");
+  if (toggle) {
+    const isDark = next === "dark";
+    toggle.setAttribute?.("aria-pressed", String(isDark));
+    toggle.title = isDark ? "Включить светлую тему" : "Включить тёмную тему";
+  }
+  return next;
+}
+
+function initTheme() {
+  let saved = null;
+  try { saved = typeof localStorage !== "undefined" ? localStorage.getItem("awg3-theme") : null; } catch {}
+  const initial = (saved === "dark" || saved === "light")
+    ? saved
+    : (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light");
+  applyTheme(initial);
+  const toggle = document.getElementById("themetoggle");
+  if (toggle) {
+    toggle.onclick = () => {
+      const current = document.documentElement?.getAttribute?.("data-theme") === "dark" ? "dark" : "light";
+      const next = applyTheme(current === "dark" ? "light" : "dark");
+      try { if (typeof localStorage !== "undefined") localStorage.setItem("awg3-theme", next); } catch {}
+    };
+  }
+}
+
 function bootConsole() {
+  initTheme();
   markActive();
   refresh();
   refreshSummary();

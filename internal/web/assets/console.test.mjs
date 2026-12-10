@@ -32,13 +32,15 @@ function loadConsole(hash = "#a") {
     getElementById(id) {
       if (!elements.has(id)) {
         const element = {
-          textContent: "", value: "", dataset: {}, style: {}, children: [],
+          textContent: "", value: "", dataset: {}, style: {}, children: [], attributes: {},
           append(...nodes) { this.children.push(...nodes); },
           replaceChildren(...nodes) { this.children = nodes; },
           close() { this.open = false; },
           focus() {},
           showModal() { this.open = true; },
-          removeAttribute() {},
+          setAttribute(k, v) { this.attributes[k] = String(v); },
+          getAttribute(k) { return this.attributes[k] ?? null; },
+          removeAttribute(k) { delete this.attributes[k]; },
           addEventListener(event, listener) { handlers.set(id + ":" + event, listener); },
         };
         for (const key of forms[id] || []) {
@@ -63,6 +65,11 @@ function loadConsole(hash = "#a") {
         textContent: "", value: "", children: [],
         append(...nodes) { this.children.push(...nodes); },
       };
+    },
+    documentElement: {
+      attributes: {},
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k] ?? null; },
     },
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; },
     querySelectorAll(selector) { return selector === ".iface" ? ifaces : []; },
@@ -528,4 +535,24 @@ test("copyIfaceBlock reports friendly error when clipboard is unavailable", asyn
   app.context.navigator = {};
   await app.run('copyIfaceBlock("S1 = 21")');
   assert.match(seen?.message || "", /HTTPS/);
+});
+
+test("theme toggle switches between light and dark and persists preference", () => {
+  const app = loadConsole();
+  const store = new Map();
+  app.context.localStorage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  app.run("initTheme()");
+  assert.equal(app.document.documentElement.getAttribute("data-theme"), "light");
+  const toggle = app.document.getElementById("themetoggle");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  toggle.onclick();
+  assert.equal(app.document.documentElement.getAttribute("data-theme"), "dark");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(store.get("awg3-theme"), "dark");
+  toggle.onclick();
+  assert.equal(app.document.documentElement.getAttribute("data-theme"), "light");
+  assert.equal(store.get("awg3-theme"), "light");
 });
