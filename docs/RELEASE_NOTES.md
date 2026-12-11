@@ -1,8 +1,8 @@
-## AWG3 Panel v0.5.4
+## AWG3 Panel v0.5.5
 
-- Веб-консоль (UI/UX): обновлённая палитра, переключение светлой и тёмной темы (`#themetoggle`), SVG-иконки разделов навигации, интерактивная фильтрация по KPI-плиткам, счётчик видимых пиров (`#peercount`), копирование IP пира в 1 клик, горячие клавиши (`/` и `Escape`), кнопки копирования `I1–I5` в генераторе и автоподборе, индикатор обновления `#reload` и закрытие уведомлений кликом.
-- Анти-DPI / ТСПУ (Тир 1): мультипакетная динамическая генерация `I1–I5` с выбором профиля (`QUIC`, `DTLS`, `DNS`, `STUN`, `SIP`) и пула доменов (`default`, `ru_whitelist`, `cdn`) прямо в формах пира и умолчаний (`POST /generate/signature`), включённый по умолчанию джиттер таймеров в мастере нового интерфейса, встроенная диагностика `#dpiwarn` (порт `51820`, односторонний трафик, массовый отвал рукопожатий, устаревший `amneziawg-go < v3.1.20261116`), а также опциональный серверный UDP port hopping (`--port-hop START-END` → `nat PREROUTING AWG3P_HOP REDIRECT`) с ownership-меткой, проверкой в `doctor.sh` и очисткой в `rollback.sh`.
-- Установщик и безопасность: упрощённый однокомандный мастер `install.sh` (автоматический DNS `1.1.1.1,1.0.0.1` в интерактивном режиме, ранняя проверка ОС и фаерволов, пошаговая памятка подключения без вывода секретов), обновление сборочного тулчейна до Go `1.27.5` и `golang.org/x/net v0.64.0` (0 уязвимостей по `govulncheck`).
+- Автообновление с GitHub Releases прямо из веб-консоли: кнопка версии в шапке (`#updatebtn`) с индикатором доступного обновления, модальное окно (`#updatedlg`) с описанием релиза и версией движка из `BUILD_INFO`, а также обновление в 1 клик (`GET /api/update/status`, `POST /api/update/apply`).
+- Безопасный фоновый апдейтер `systemd.path` (`awg3panel-updater.path`, `awg3panel-updater.service`, `/usr/local/libexec/awg3panel/updater`): скачивание по HTTPS (`TLS 1.2+`), сверка `SHA256`, проверка безопасности tar-архива до распаковки, preflight-проверка живого `config.yaml` до замены бинаря, атомарный перезапуск `awg3panel.service` без разрыва активных VPN-туннелей (`awgtop.service` не перезапускается), healthcheck и автоматический откат при сбое.
+- Сохранена строгая изоляция `-tags readonly` (модуль автообновления не компилируется в `readonly`-сборку) и песочница `ProtectSystem=strict` для `awg3panel.service`.
 
 ## Установка
 
@@ -12,11 +12,11 @@
 curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/latest/download/install.sh && sudo bash install.sh
 ```
 
-Либо с закреплённой версией `v0.5.4`:
+Либо с закреплённой версией `v0.5.5`:
 
 ```bash
-curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/download/v0.5.4/install.sh
-sudo bash install.sh --version v0.5.4
+curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/download/v0.5.5/install.sh
+sudo bash install.sh --version v0.5.5
 ```
 
-На действующей установке сохраните согласованный снимок конфигурации и состояния перед заменой бинарника панели. [Подготовка VPS, первый вход и откат](https://github.com/Jkaotlic/awg3-panel/blob/v0.5.4/docs/install.md)
+На действующей установке сохраните согласованный снимок конфигурации и состояния перед заменой бинарника панели. [Подготовка VPS, первый вход и откат](https://github.com/Jkaotlic/awg3-panel/blob/v0.5.5/docs/install.md)
