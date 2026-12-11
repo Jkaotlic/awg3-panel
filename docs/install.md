@@ -72,8 +72,8 @@ curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/latest/do
 Чтобы закрепить конкретный релиз вместо `latest`:
 
 ```bash
-curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/download/v0.5.3/install.sh
-sudo bash install.sh --version v0.5.3
+curl -fsSLo install.sh https://github.com/Jkaotlic/awg3-panel/releases/download/v0.5.4/install.sh
+sudo bash install.sh --version v0.5.4
 ```
 
 1. В панели хостинга найдите **публичный IPv4** вашего VPS (или просто нажмите **Enter**, если мастер угадал его верно).
