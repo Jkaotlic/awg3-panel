@@ -150,3 +150,17 @@ func TestSummarizeDPIWarnings(t *testing.T) {
 		t.Fatalf("expected mass-stale warning, got %q", allStale.DPIWarnings)
 	}
 }
+
+func TestOutdatedEngineWarning(t *testing.T) {
+	for _, okVer := range []string{"", "amneziawg-go 0.0.20250522", "amneziawg-go v3.1.20261116", "amneziawg-go v3.1.20261215"} {
+		if got := outdatedEngineWarning(okVer); got != "" {
+			t.Errorf("outdatedEngineWarning(%q) = %q, want empty", okVer, got)
+		}
+	}
+	for _, oldVer := range []string{"amneziawg-go v3.1.20260828", "amneziawg-go v3.0.3"} {
+		got := outdatedEngineWarning(oldVer)
+		if !strings.Contains(got, RecommendedEngineTag) {
+			t.Errorf("outdatedEngineWarning(%q) = %q, want %s", oldVer, got, RecommendedEngineTag)
+		}
+	}
+}

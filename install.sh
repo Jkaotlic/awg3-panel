@@ -10,6 +10,8 @@ WIZARD=0
 ENDPOINT=
 SUBNET_ARG=
 EGRESS_ARG=
+DNS_ARG=
+PORT_HOP_ARG=
 args=()
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   C_BOLD=$'\033[1m' C_DIM=$'\033[2m' C_GREEN=$'\033[32m' C_CYAN=$'\033[36m' C_YELLOW=$'\033[33m' C_RED=$'\033[31m' C_RESET=$'\033[0m'
@@ -21,9 +23,9 @@ step() { printf '\n%s%s%s\n' "$C_BOLD$C_CYAN" "$*" "$C_RESET"; }
 ok() { printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
 warn() { printf '  %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 usage() {
-  printf 'Мастер установки: sudo bash install.sh\n'
-  printf 'Для автоматизации: sudo bash install.sh --endpoint IPV4 [--version vX.Y.Z] [--dry-run] [--subnet CIDR] [--egress IFACE] [--dns IP,IP] [--port-hop START-END]\n'
-  printf 'Target: fresh Ubuntu 24.04 / Debian 13, amd64, systemd and TUN. Existing installations are not upgraded.\n'
+  printf 'Простая установка (мастер задаст 2 вопроса): sudo bash install.sh\n'
+  printf 'Автоматическая установка: sudo bash install.sh --endpoint IPV4 [--version vX.Y.Z] [--dry-run] [--subnet CIDR] [--egress IFACE] [--dns IP,IP] [--port-hop START-END]\n'
+  printf 'Требуется чистый сервер Ubuntu 24.04 или Debian 13 (amd64, systemd, /dev/net/tun).\n'
 }
 while (($#)); do
   case "$1" in
@@ -36,32 +38,50 @@ while (($#)); do
         --endpoint) ENDPOINT=$2 ;;
         --subnet) SUBNET_ARG=$2 ;;
         --egress) EGRESS_ARG=$2 ;;
+        --dns) DNS_ARG=$2 ;;
+        --port-hop) PORT_HOP_ARG=$2 ;;
       esac
       args+=("$1" "$2"); shift 2 ;;
     *) fail 'unknown option; use --help' ;;
   esac
 done
 [[ "$RELEASE" == latest || "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail 'invalid release tag'
-[[ $(id -u) == 0 ]] || fail 'Запустите от имени root: sudo bash install.sh'
-[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'Нужен сервер Linux amd64 (x86-64).'
-for cmd in curl tar sha256sum awk stat mktemp flock; do command -v "$cmd" >/dev/null || fail "missing prerequisite: $cmd"; done
+[[ $(id -u) == 0 ]] || fail 'Запустите установщик от имени root: sudo bash install.sh'
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'Нужен сервер Linux amd64 (x86-64). Архитектура ARM64 пока не поддерживается.'
+for cmd in curl tar sha256sum awk stat mktemp flock; do
+  command -v "$cmd" >/dev/null || fail "Не найдена утилита $cmd. Установите: sudo apt-get update && sudo apt-get install -y curl tar coreutils util-linux"
+done
 if [[ -z "$ENDPOINT" ]]; then
   [[ -t 0 && -t 1 ]] || fail 'Откройте интерактивный SSH-терминал или передайте --endpoint IPV4.'
   WIZARD=1
-  printf '\n%s  AWG3 Panel — Мастер установки%s\n' "$C_BOLD" "$C_RESET"
-  printf '%s  Установит AmneziaWG 3.1 (UDP 3478) и веб-панель управления (доступ только через VPN).%s\n' "$C_DIM" "$C_RESET"
-  printf '%s  Сначала проверим сервер и покажем предпросмотр — до подтверждения ничего не меняется.%s\n' "$C_DIM" "$C_RESET"
+  printf '\n%s  AWG3 Panel — простая установка VPN (AmneziaWG 3.1)%s\n' "$C_BOLD" "$C_RESET"
+  printf '%s  Мастер задаст 2 вопроса, проверит сервер и ничего не поменяет до вашего подтверждения.%s\n' "$C_DIM" "$C_RESET"
   step '[1/5] Проверяем сервер'
-  [[ -r /etc/os-release ]] || fail 'Не удалось определить версию ОС.'
+  [[ -r /etc/os-release ]] || fail 'Не удалось определить версию ОС (/etc/os-release недоступен).'
   source /etc/os-release
-  case "${ID:-}:${VERSION_ID:-}" in ubuntu:24.04|debian:13) ;; *) fail 'Нужна чистая Ubuntu 24.04 или Debian 13.' ;; esac
+  case "${ID:-}:${VERSION_ID:-}" in
+    ubuntu:24.04|debian:13) ;;
+    *) fail "Поддерживаются только чистые Ubuntu 24.04 и Debian 13 (сейчас: ${PRETTY_NAME:-${ID:-unknown} ${VERSION_ID:-}})." ;;
+  esac
   ok "ОС: ${PRETTY_NAME:-${ID:-} ${VERSION_ID:-}}"
   [[ -c /dev/net/tun ]] || fail 'На сервере нет /dev/net/tun. Включите TUN в панели хостинга или используйте KVM VPS.'
   ok 'TUN-устройство (/dev/net/tun) доступно'
-  systemctl show-environment >/dev/null 2>&1 || fail 'На сервере не работает systemd.'
+  systemctl show-environment >/dev/null 2>&1 || fail 'На сервере не работает systemd (контейнер без systemd не поддерживается).'
   ok 'systemd работает'
-  command -v ip >/dev/null && command -v ss >/dev/null || fail 'Установите iproute2: sudo apt-get install -y iproute2'
+  command -v ip >/dev/null && command -v ss >/dev/null || fail 'Установите iproute2: sudo apt-get update && sudo apt-get install -y iproute2'
   ok 'Сетевые утилиты (ip, ss) найдены'
+  for fw_svc in firewalld.service nftables.service; do
+    if systemctl is-active --quiet "$fw_svc" 2>/dev/null; then
+      fail "Обнаружен активный $fw_svc — мастер не меняет чужой firewall. Отключите его или настройте вручную."
+    fi
+  done
+  if command -v ufw >/dev/null; then
+    ufw_status=$(ufw status 2>/dev/null || true)
+    case "$ufw_status" in
+      'Status: active'*) fail 'Обнаружен активный UFW — мастер не трогает чужой firewall. Отключите UFW или настройте правила вручную.' ;;
+    esac
+  fi
+  ok 'Конфликтующих фаерволов (UFW/firewalld/nftables) не обнаружено'
   detected_egress=${EGRESS_ARG:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}' || true)}
   if [[ -n "$detected_egress" && "$detected_egress" != lo ]]; then
     ok "Исходящий интерфейс: $detected_egress"
@@ -107,6 +127,10 @@ if [[ -z "$ENDPOINT" ]]; then
     fi
   done
   args+=(--endpoint "$ENDPOINT")
+  if [[ -z "$DNS_ARG" ]]; then
+    DNS_ARG="1.1.1.1,1.0.0.1"
+    args+=(--dns "$DNS_ARG")
+  fi
   step '[3/5] Загружаем комплект и проверяем настройки'
 fi
 if [[ "$RELEASE" == latest ]]; then base="https://github.com/$REPOSITORY/releases/latest/download"; else base="https://github.com/$REPOSITORY/releases/download/$RELEASE"; fi
@@ -169,11 +193,13 @@ if (( WIZARD && ! DRY )); then
   panel_ip=${subnet_show%%/*}
   printf '\n%sПредпросмотр прошёл.%s Настройки сервера пока не менялись.\n\n' "$C_GREEN$C_BOLD" "$C_RESET"
   printf '  План установки:\n'
-  printf '    • Адрес подключения: %s:3478 (UDP)\n' "$ENDPOINT"
+  printf '    • Адрес подключения: %s:3478 (UDP)%s\n' "$ENDPOINT" "${PORT_HOP_ARG:+, редирект UDP $PORT_HOP_ARG -> 3478}"
+  printf '    • Движок и протокол: AmneziaWG 3.1 (STUN + DTLS, MTU 1280)\n'
+  printf '    • DNS в туннеле:     %s\n' "$DNS_ARG"
   printf '    • VPN-подсеть:       %s\n' "$subnet_show"
   if [[ -n "${detected_egress:-}" ]]; then printf '    • Исходящий канал:   %s\n' "$detected_egress"; fi
-  printf '    • Панель управления: http://%s:8081/ (только через VPN)\n\n' "$panel_ip"
-  warn 'Для подключения нужен входящий UDP 3478 — разрешите его в сетевом экране (firewall) хостинга.'
+  printf '    • Панель управления: http://%s:8081/ (доступна только при включённом VPN)\n\n' "$panel_ip"
+  warn "Не забудьте открыть входящий UDP 3478${PORT_HOP_ARG:+ и UDP $PORT_HOP_ARG} в сетевом экране (firewall) хостинга."
   printf '\n  Установить на %s%s%s? [д/Н, Enter — отмена] ' "$C_BOLD" "$ENDPOINT" "$C_RESET"
   IFS= read -r answer || answer=
   case "$answer" in д|Д|да|Да|ДА|y|Y|yes|Yes|YES) ;; *) printf 'Установка отменена.\n'; exit 0 ;; esac
@@ -223,17 +249,18 @@ if (( WIZARD && ! DRY )); then
     env_panel=$(awk -F= '$1=="AWG_PANEL"{gsub(/["'\'']/,"",$2); print $2}' /etc/awg3panel/bootstrap.env || true)
     if [[ -n "$env_panel" ]]; then panel_ip=$env_panel; fi
   fi
-  step '[5/5] Готово! Первое подключение'
-  printf '  %s1.%s Скачайте VPN-профиль на свой компьютер (выполните у себя в терминале):\n' "$C_BOLD" "$C_RESET"
+  step '[5/5] Готово! Как подключиться за 1 минуту'
+  printf '  %s1.%s Скачайте VPN-профиль на свой компьютер (выполните В НОВОМ ОКНЕ терминала/PowerShell НА КОМПЬЮТЕРЕ, не на сервере):\n' "$C_BOLD" "$C_RESET"
   printf '     %sscp root@%s:/root/awg3panel-admin.conf ./awg3panel-admin.conf%s\n\n' "$C_CYAN" "$ENDPOINT" "$C_RESET"
-  printf '  %s2.%s Импортируйте awg3panel-admin.conf в клиент AmneziaWG 3.1 и включите туннель.\n' "$C_BOLD" "$C_RESET"
-  printf '     %sЕсли не подключается — откройте входящий UDP 3478 в панели хостинга.%s\n\n' "$C_DIM" "$C_RESET"
-  printf '  %s3.%s Посмотрите логин и пароль панели на этом сервере:\n' "$C_BOLD" "$C_RESET"
+  printf '  %s2.%s Импортируйте файл awg3panel-admin.conf в приложение с поддержкой AmneziaWG 3.1 и включите VPN:\n' "$C_BOLD" "$C_RESET"
+  printf '     • AmneziaVPN (ПК/телефон) от версии 5.0.1.5 или AmneziaWG от 3.1.4 (обычный WireGuard не подойдёт).\n'
+  printf '     %sЕсли не соединяется — откройте входящий UDP 3478%s в панели хостинга.\n\n' "$C_DIM" "${PORT_HOP_ARG:+ и UDP $PORT_HOP_ARG}" "$C_RESET"
+  printf '  %s3.%s Узнайте логин и пароль от панели (выполните на этом сервере):\n' "$C_BOLD" "$C_RESET"
   printf '     %scat /root/awg3panel-access.txt%s\n\n' "$C_CYAN" "$C_RESET"
-  printf '  %s4.%s Откройте панель в браузере (при включённом VPN):\n' "$C_BOLD" "$C_RESET"
+  printf '  %s4.%s При ВКЛЮЧЁННОМ VPN откройте панель управления в браузере:\n' "$C_BOLD" "$C_RESET"
   printf '     %shttp://%s:8081/%s\n\n' "$C_CYAN" "$panel_ip" "$C_RESET"
-  printf '  Полезные команды:\n'
-  printf '    • Диагностика:  sudo /usr/local/libexec/awg3panel/doctor\n'
-  printf '    • Откат:        sudo bash %s/deploy/rollback.sh --dry-run\n' "$package"
-  printf '    • Инструкция:   https://github.com/Jkaotlic/awg3-panel/blob/%s/docs/install.md#первое-подключение\n' "$doc_ref"
+  printf '  Полезные команды на сервере:\n'
+  printf '    • Проверка состояния: sudo /usr/local/libexec/awg3panel/doctor\n'
+  printf '    • Пробный откат:       sudo bash %s/deploy/rollback.sh --dry-run\n' "$package"
+  printf '    • Инструкция:         https://github.com/Jkaotlic/awg3-panel/blob/%s/docs/install.md#первое-подключение\n' "$doc_ref"
 fi

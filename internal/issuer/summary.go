@@ -2,12 +2,37 @@ package issuer
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Jkaotlic/awg3-panel/internal/runtime"
 	"github.com/Jkaotlic/awg3-panel/internal/store"
 )
+
+// RecommendedEngineTag — минимальный рекомендуемый тег amneziawg-go,
+// совпадающий с deploy/engine.lock (содержит фиксы data race I1–I5 и таймеров).
+const RecommendedEngineTag = "v3.1.20261116"
+
+var engineTagDateRe = regexp.MustCompile(`^v3\.1\.([0-9]{8})$`)
+
+func outdatedEngineWarning(version string) string {
+	fields := strings.Fields(strings.TrimSpace(version))
+	if len(fields) == 0 {
+		return ""
+	}
+	tok := fields[len(fields)-1]
+	if strings.HasPrefix(tok, "v3.0.") {
+		return fmt.Sprintf("Движок amneziawg-go %s устарел (рекомендуется %s+) — обновите бинарь движка для исправлений I1–I5 и таймеров", tok, RecommendedEngineTag)
+	}
+	if m := engineTagDateRe.FindStringSubmatch(tok); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n < 20261116 {
+			return fmt.Sprintf("Движок amneziawg-go %s устарел (рекомендуется %s+) — обновите бинарь движка для исправлений I1–I5 и таймеров", tok, RecommendedEngineTag)
+		}
+	}
+	return ""
+}
 
 // OnlineWindow — возраст хендшейка, до которого пир считается живым.
 // Три минуты, а не «сколько-нибудь»: RejectAfterTime у AmneziaWG 3.1
@@ -204,6 +229,9 @@ func (s *Service) Summary() (IfaceSummary, error) {
 	// по умолчанию: здесь под одной блокировкой соседствуют и память/диск, и
 	// exec.
 	sum.Version = s.readVersion()
+	if w := outdatedEngineWarning(sum.Version); w != "" {
+		sum.DPIWarnings = append(sum.DPIWarnings, w)
+	}
 	if err := guard.validate(); err != nil {
 		return IfaceSummary{}, err
 	}
