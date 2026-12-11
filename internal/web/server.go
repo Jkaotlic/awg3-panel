@@ -61,6 +61,7 @@ type Server struct {
 	// не утаскивая internal/iface и internal/runtime в readonly (см.
 	// handlers_manage.go / manage_readonly.go).
 	ifaceEnv ifaceEnvOverride
+	updater  updateManager
 }
 
 func NewServer(cfg *config.Config, reg Registry) *Server {
@@ -81,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ifaces/{iface}/summary", s.handleSummary)
 	s.registerMutations(mux) // в сборке readonly — пустая функция
 	s.registerJunkTune(mux)
+	s.registerUpdate(mux) // в сборке readonly — пустая функция
 	// sameOriginOnly снаружи авторизации: кросс-сайтовый запрос не должен
 	// доходить ни до проверки пароля (лишний bcrypt и лишняя запись в счётчик
 	// неудач), ни тем более до обработчика. securityHeaders — ещё снаружи:
@@ -288,6 +290,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		DefaultsJS    template.JS
 		NewIfaceJS    template.JS
 		ManageJS      template.JS
+		UpdateJS      template.JS
 	}{
 		Ifaces:        s.reg.Metas(),
 		ReadOnly:      s.mutators == nil,
@@ -301,6 +304,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		DefaultsJS:    fullJS("defaults.js"),
 		NewIfaceJS:    fullJS("newiface.js"),
 		ManageJS:      fullJS("manage.js"),
+		UpdateJS:      fullJS("update.js"),
 	}
 	if err := s.tpl.Execute(w, data); err != nil {
 		log.Printf("шаблон: %v", err)

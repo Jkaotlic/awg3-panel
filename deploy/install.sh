@@ -135,15 +135,49 @@ else
   UNIT_CHANGED=1
 fi
 
+UPDATER_CHANGED=0
+UPDATER_SCRIPT_SRC="$SCRIPT_DIR/awg3panel-updater.sh"
+UPDATER_PATH_SRC="$SCRIPT_DIR/awg3panel-updater.path"
+UPDATER_UNIT_SRC="$SCRIPT_DIR/awg3panel-updater.service"
+UPDATER_SCRIPT_DST=/usr/local/libexec/awg3panel/updater
+UPDATER_PATH_DST=/etc/systemd/system/awg3panel-updater.path
+UPDATER_UNIT_DST=/etc/systemd/system/awg3panel-updater.service
+if [ -f "$UPDATER_SCRIPT_SRC" ] && [ -f "$UPDATER_PATH_SRC" ] && [ -f "$UPDATER_UNIT_SRC" ]; then
+  ensure_dir /usr/local/libexec/awg3panel
+  if [ ! -f "$UPDATER_SCRIPT_DST" ] || ! cmp -s "$UPDATER_SCRIPT_SRC" "$UPDATER_SCRIPT_DST"; then
+    run install -m 0755 "$UPDATER_SCRIPT_SRC" "$UPDATER_SCRIPT_DST"
+    UPDATER_CHANGED=1
+  fi
+  if [ ! -f "$UPDATER_PATH_DST" ] || ! cmp -s "$UPDATER_PATH_SRC" "$UPDATER_PATH_DST"; then
+    run install -m 0644 "$UPDATER_PATH_SRC" "$UPDATER_PATH_DST"
+    UPDATER_CHANGED=1
+  fi
+  if [ ! -f "$UPDATER_UNIT_DST" ] || ! cmp -s "$UPDATER_UNIT_SRC" "$UPDATER_UNIT_DST"; then
+    run install -m 0644 "$UPDATER_UNIT_SRC" "$UPDATER_UNIT_DST"
+    UPDATER_CHANGED=1
+  fi
+  if [ "$UPDATER_CHANGED" = "1" ]; then
+    run systemctl daemon-reload
+  fi
+fi
+
 if [ "$UNCONFIGURED" = "1" ]; then
   say "в config.yaml не задан bcrypt — сервис не запускаю"
   say "задайте bcrypt с помощью $BIN_DST hash-password"
   exit 0
 fi
 
+if [ -f "$UPDATER_PATH_DST" ]; then
+  run systemctl enable --now awg3panel-updater.path
+fi
+
 if [ "$SERVICE_ACTIVE" = "1" ]; then
   if [ "$BIN_CHANGED" = "0" ] && [ "$UNIT_CHANGED" = "0" ]; then
-    say "сервис уже работает, ничего не менялось"
+    if [ "$UPDATER_CHANGED" = "1" ]; then
+      say "сервис awg3panel работает, автообновление установлено"
+    else
+      say "сервис уже работает, ничего не менялось"
+    fi
     exit 0
   fi
   run systemctl restart awg3panel

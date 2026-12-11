@@ -7,7 +7,7 @@ import (
 	"html/template"
 )
 
-//go:embed assets/peers.js assets/junktune.js assets/defaults.js assets/newiface.js assets/manage.js
+//go:embed assets/peers.js assets/junktune.js assets/defaults.js assets/newiface.js assets/manage.js assets/update.js
 var fullAssets embed.FS
 
 func fullJS(name string) template.JS {

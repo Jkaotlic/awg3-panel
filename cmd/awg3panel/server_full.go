@@ -8,6 +8,7 @@ import (
 
 	"github.com/Jkaotlic/awg3-panel/internal/config"
 	"github.com/Jkaotlic/awg3-panel/internal/issuer"
+	"github.com/Jkaotlic/awg3-panel/internal/updater"
 	"github.com/Jkaotlic/awg3-panel/internal/web"
 )
 
@@ -20,6 +21,7 @@ import (
 // обслуживать, по сегменту пути /api/ifaces/{iface}/...
 func newServer(cfg *config.Config, reg *issuer.Registry) *web.Server {
 	server := web.NewServerWithMutator(cfg, web.Adapt(reg), web.AdaptMutators(reg))
+	server.SetUpdater(updater.New(updater.Options{CurrentVersion: version}))
 	if err := configureJunkTune(server, cfg, reg); err != nil {
 		log.Printf("автоподбор Keenetic отключён: %v", err)
 	}

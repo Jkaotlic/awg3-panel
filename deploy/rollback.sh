@@ -45,6 +45,12 @@ cleanup_rollback() {
 unit_exists() {
   systemctl cat "$1" >/dev/null 2>&1
 }
+if unit_exists awg3panel-updater.path; then
+  systemctl stop awg3panel-updater.path || true
+fi
+if unit_exists awg3panel-updater.service; then
+  systemctl stop awg3panel-updater.service || true
+fi
 if unit_exists awg3panel.service; then
   systemctl is-active --quiet awg3panel.service && was_active=1
   systemctl stop awg3panel.service
@@ -58,6 +64,8 @@ done
 tar -czf "$archive" -C / "${inputs[@]}"
 chmod 0600 "$archive"
 trap - ERR
+if unit_exists awg3panel-updater.path; then systemctl disable --now awg3panel-updater.path; fi
+if unit_exists awg3panel-updater.service; then systemctl disable awg3panel-updater.service; fi
 if unit_exists awg3panel.service; then systemctl disable --now awg3panel.service; fi
 if unit_exists awgtop.service; then systemctl disable --now awgtop.service; fi
 if firewall_state; then

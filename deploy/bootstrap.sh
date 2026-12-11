@@ -81,7 +81,7 @@ OWNED=0
 source "$BASE/deploy/preflight.sh"
 check_units
 if (( ! OWNED )); then
-  for p in /usr/local/bin/awg3panel /usr/local/bin/awg3setup /opt/awgtop /etc/systemd/system/awgtop.service /etc/systemd/system/awg3panel.service /usr/local/libexec/awg3panel; do [[ ! -e "$p" && ! -L "$p" ]] || fail "existing resource: $p"; done
+  for p in /usr/local/bin/awg3panel /usr/local/bin/awg3setup /opt/awgtop /etc/systemd/system/awgtop.service /etc/systemd/system/awg3panel.service /etc/systemd/system/awg3panel-updater.path /etc/systemd/system/awg3panel-updater.service /usr/local/libexec/awg3panel; do [[ ! -e "$p" && ! -L "$p" ]] || fail "existing resource: $p"; done
   ip link show awgtop >/dev/null 2>&1 && fail 'interface awgtop already exists'
 fi
 check_socket udp 3478 awgtop.service /opt/awgtop/bin/amneziawg-go
@@ -111,8 +111,11 @@ bundle_files() {
   "$action" "$BASE/deploy/awgtop-runtime.sh" /usr/local/libexec/awg3panel/awgtop-runtime 0755
   "$action" "$BASE/deploy/doctor.sh" /usr/local/libexec/awg3panel/doctor 0755
   "$action" "$BASE/deploy/preflight.sh" /usr/local/libexec/awg3panel/preflight 0755
+  "$action" "$BASE/deploy/awg3panel-updater.sh" /usr/local/libexec/awg3panel/updater 0755
   "$action" "$BASE/deploy/awgtop.service" /etc/systemd/system/awgtop.service 0644
   "$action" "$BASE/deploy/awg3panel.service" /etc/systemd/system/awg3panel.service 0644
+  "$action" "$BASE/deploy/awg3panel-updater.path" /etc/systemd/system/awg3panel-updater.path 0644
+  "$action" "$BASE/deploy/awg3panel-updater.service" /etc/systemd/system/awg3panel-updater.service 0644
 }
 bundle_files check_destination
 if (( DRY )); then
@@ -165,5 +168,6 @@ if [[ ! -e "$ADMIN" && ! -L "$ADMIN" ]]; then
 elif [[ -L "$ADMIN" || ! -f "$ADMIN" || $(stat -c %a "$ADMIN") != 600 ]]; then fail 'bootstrap profile path or permissions are unsafe'; fi
 /usr/local/bin/awg3setup admin-record || fail 'bootstrap admin profile ownership check failed'
 systemctl enable --now awg3panel.service >/dev/null
+systemctl enable --now awg3panel-updater.path >/dev/null
 /usr/local/libexec/awg3panel/doctor
 printf 'Installation verified locally. First profile: %s\nCredentials: /root/awg3panel-access.txt\nAllow UDP3478%s in the provider firewall, import the profile and connect before opening the panel.\n' "$ADMIN" "${PORT_HOP:+ and UDP $PORT_HOP}"

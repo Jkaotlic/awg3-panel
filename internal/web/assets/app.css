@@ -300,6 +300,15 @@
   .blockhead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
   .notapplied { padding:12px 14px; border-inline-start:4px solid var(--warn-border); border-radius:6px;
     color:var(--warn); background:var(--warn-bg); }
+  .update-btn { min-height:36px; padding:4px 10px; font-size:13px; white-space:nowrap; }
+  .update-btn.has-update { border-color:var(--accent-border); color:var(--accent); }
+  .update-btn.is-running { border-color:var(--warn-border); color:var(--warn); }
+  .update-dot { width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; }
+  .update-meta { display:grid; gap:6px; font-size:14px; }
+  .update-meta span { color:var(--dim); }
+  .update-pre { margin:0; padding:10px; max-height:170px; overflow:auto; border:1px solid var(--line);
+    border-radius:7px; background:var(--surface-2); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .update-msg { padding:9px 11px; border-radius:7px; background:var(--surface-2); font-size:13px; }
   #qrtuneattempts { padding:0; margin:0; list-style:none; }
   #qrtuneattempts:empty { display:none; }
   .attempt { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px;

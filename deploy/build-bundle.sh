@@ -58,7 +58,7 @@ PY
 make -C "$WORK/amneziawg-tools-$AWG_TOOLS_COMMIT/src" -j2 CC=musl-gcc LDFLAGS=-static WITH_WGQUICK=yes
 install -m 0755 "$WORK/amneziawg-tools-$AWG_TOOLS_COMMIT/src/wg" "$BUNDLE/bin/awg"
 install -m 0755 "$WORK/amneziawg-tools-$AWG_TOOLS_COMMIT/src/wg-quick/linux.bash" "$BUNDLE/bin/awg-quick"
-for name in bootstrap.sh awgtop-runtime.sh preflight.sh doctor.sh rollback.sh awgtop.service awg3panel.service engine.lock THIRD_PARTY.md; do install -m 0644 "$ROOT/deploy/$name" "$BUNDLE/deploy/$name"; done
+for name in bootstrap.sh awgtop-runtime.sh preflight.sh doctor.sh rollback.sh awg3panel-updater.sh awgtop.service awg3panel.service awg3panel-updater.path awg3panel-updater.service engine.lock THIRD_PARTY.md; do install -m 0644 "$ROOT/deploy/$name" "$BUNDLE/deploy/$name"; done
 install -m 0755 "$ROOT/deploy/keenetic-tune-bridge.py" "$BUNDLE/deploy/keenetic-tune-bridge.py"
 mkdir -p "$BUNDLE/deploy/enginebuild"
 cp "$ROOT/deploy/enginebuild/go.mod" "$ROOT/deploy/enginebuild/go.sum" "$BUNDLE/deploy/enginebuild/"

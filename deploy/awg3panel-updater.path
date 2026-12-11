@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch awg3-panel UI update requests
+Documentation=https://github.com/Jkaotlic/awg3-panel
+
+[Path]
+PathExists=/var/lib/awg3panel/update.request.json
+Unit=awg3panel-updater.service
+
+[Install]
+WantedBy=multi-user.target

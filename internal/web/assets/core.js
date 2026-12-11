@@ -618,6 +618,7 @@ function bootConsole() {
   // открыта (круг ревью 2). typeof — refreshPending существует только в
   // полной сборке (manage.js, гейт not .ReadOnly, см. index.html).
   if (typeof refreshPending === "function") refreshPending();
+  if (typeof initUpdaterUI === "function") initUpdaterUI();
   setInterval(() => {
     refresh();
     refreshSummary();

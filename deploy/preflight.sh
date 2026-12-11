@@ -25,7 +25,7 @@ check_socket() {
 
 check_units() {
   local unit fragment drop path dir
-  for unit in awgtop.service awg3panel.service; do
+  for unit in awgtop.service awg3panel.service awg3panel-updater.path awg3panel-updater.service; do
     fragment=$(systemctl show "$unit" -p FragmentPath --value)
     drop=$(systemctl show "$unit" -p DropInPaths --value)
     [[ -z "$drop" ]] || fail "systemd overrides require manual review: $unit"

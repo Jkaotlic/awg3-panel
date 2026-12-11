@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply queued awg3-panel update with healthcheck and rollback
+Documentation=https://github.com/Jkaotlic/awg3-panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/awg3panel/updater
+TimeoutStartSec=300
+PrivateTmp=yes
+ProtectHome=yes

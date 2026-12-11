@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const modules = ["core.js", "peers.js", "junktune.js", "defaults.js", "newiface.js", "manage.js"]
+const modules = ["core.js", "peers.js", "junktune.js", "defaults.js", "newiface.js", "manage.js", "update.js"]
   .map(file => readFileSync(new URL("./" + file, import.meta.url), "utf8"));
 
 function response(body, status = 200) {
@@ -687,4 +687,84 @@ test("dpi_warnings from summary render into #dpiwarn and clear on interface swit
   assert.match(app.document.getElementById("dpiwarn").textContent, /Диагностика сети: Порт 51820/);
   app.run('switchIface("b")');
   assert.equal(app.document.getElementById("dpiwarn").textContent, "");
+});
+
+test("updater UI displays available release and disables apply when host updater missing", async () => {
+  const app = loadConsole();
+  app.reply("/api/update/status", {
+    current_version: "v0.5.4",
+    latest_tag: "v0.5.5",
+    engine_version: "v3.1.20261116",
+    update_available: true,
+    updater_installed: false,
+    state: "idle",
+  });
+  await new Promise(setImmediate);
+  assert.equal(app.document.getElementById("updatebadge").textContent, "v0.5.5 ↑");
+  assert.equal(app.document.getElementById("updatedot").hidden, false);
+  assert.equal(app.document.getElementById("updatenotinstalled").hidden, false);
+  assert.equal(app.document.getElementById("updateapplybtn").disabled, true);
+  assert.equal(app.document.getElementById("updateengine").textContent, "v3.1.20261116");
+});
+
+test("updater UI refresh button queries ?refresh=1 and apply polls through restart blip", async () => {
+  const app = loadConsole();
+  app.reply("/api/update/status", {
+    current_version: "v0.5.4",
+    latest_tag: "v0.5.5",
+    update_available: true,
+    updater_installed: true,
+    state: "idle",
+  });
+  await new Promise(setImmediate);
+  assert.equal(app.document.getElementById("updateapplybtn").disabled, false);
+
+  const checkPromise = app.document.getElementById("updatecheckbtn").onclick();
+  app.reply("/api/update/status?refresh=1", {
+    current_version: "v0.5.4",
+    latest_tag: "v0.5.5",
+    notes: "Фиксы и автоапдейт",
+    update_available: true,
+    updater_installed: true,
+    state: "idle",
+  });
+  await checkPromise;
+  assert.equal(app.document.getElementById("updatenotes").textContent, "Фиксы и автоапдейт");
+
+  const applyPromise = app.document.getElementById("updateapplybtn").onclick();
+  const post = app.requests.find(r => r.url === "/api/update/apply");
+  assert.equal(post.options.method, "POST");
+  assert.deepEqual(JSON.parse(post.options.body), { target_tag: "v0.5.5" });
+  post.resolve(response({
+    current_version: "v0.5.4",
+    latest_tag: "v0.5.5",
+    target_tag: "v0.5.5",
+    update_available: true,
+    updater_installed: true,
+    state: "queued",
+    step: "queued",
+  }, 202));
+  await applyPromise;
+  assert.equal(app.document.getElementById("updatebadge").textContent, "Обновление…");
+  assert.ok(app.timers.length > 0);
+
+  // Simulate panel restart blip on poll (502 error while restarting).
+  const poll1 = app.timers.pop()();
+  app.reply("/api/update/status", "bad gateway", 502);
+  await poll1;
+  assert.match(app.document.getElementById("updatemsg").textContent, /перезапускается/);
+
+  // Next poll succeeds with updated panel version.
+  const poll2 = app.timers.pop()();
+  app.reply("/api/update/status", {
+    current_version: "v0.5.5",
+    latest_tag: "v0.5.5",
+    target_tag: "v0.5.5",
+    update_available: false,
+    updater_installed: true,
+    state: "succeeded",
+  });
+  await poll2;
+  assert.equal(app.document.getElementById("updatebadge").textContent, "v0.5.5");
+  assert.equal(app.document.getElementById("updatereloadbtn").hidden, false);
 });

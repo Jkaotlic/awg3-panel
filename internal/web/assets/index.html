@@ -39,6 +39,12 @@
       </div>
       <div class="topright">
         <span id="updated"></span>
+        {{if not .ReadOnly}}
+        <button class="update-btn" id="updatebtn" type="button" aria-label="Версия панели и обновления" title="Проверить обновления панели">
+          <span id="updatebadge">…</span>
+          <span id="updatedot" class="update-dot" hidden aria-hidden="true"></span>
+        </button>
+        {{end}}
         <button class="ib" id="themetoggle" type="button" aria-label="Переключить тему" aria-pressed="false" title="Переключить тему"><svg class="theme-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="theme-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
         <button class="ib" id="reload" type="button" aria-label="Обновить данные" title="Обновить данные"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 6.3"></path><path d="M20 5v6h-6"></path></svg></button>
       </div>
@@ -50,6 +56,35 @@
       {{if not .ReadOnly}}<div id="pending" class="warn" hidden></div>{{end}}
 <div id="toasts" role="status" aria-live="polite"></div>
 
+{{if not .ReadOnly}}
+<dialog id="updatedlg" class="dialog-narrow" aria-labelledby="updatetitle">
+  <div class="dialog-head">
+    <div class="dialog-heading">
+      <h2 id="updatetitle">Обновление панели</h2>
+      <button id="updateclose" type="button">Закрыть</button>
+    </div>
+  </div>
+  <div class="dialog-content form-fields">
+    <div class="update-meta">
+      <div><span>Текущая версия:</span> <strong id="updatecur">—</strong></div>
+      <div><span>Последний релиз:</span> <strong id="updatelatest">—</strong></div>
+      <div><span>Движок в релизе:</span> <strong id="updateengine">—</strong></div>
+      <div><span>Состояние:</span> <strong id="updatestate">Ожидание</strong></div>
+    </div>
+    <a id="updatelink" target="_blank" rel="noopener noreferrer" hidden>Открыть релиз на GitHub</a>
+    <pre id="updatenotes" class="update-pre" hidden></pre>
+    <div id="updatemsg" class="update-msg" role="status" hidden></div>
+    <pre id="updatelog" class="update-pre" hidden></pre>
+    <div id="updatenotinstalled" class="warn" hidden>Сервис автообновления не активирован на хосте. Установите его через <code>deploy/install.sh</code> — после этого станет доступно обновление в 1 клик.</div>
+    <div id="updateerr" class="form-error" role="alert"></div>
+  </div>
+  <div class="dialog-foot action-line">
+    <button id="updatecheckbtn" type="button">Проверить сейчас</button>
+    <button id="updateapplybtn" type="button" class="primary" hidden>Обновить</button>
+    <button id="updatereloadbtn" type="button" class="primary" hidden>Перезагрузить страницу</button>
+  </div>
+</dialog>
+{{end}}
 
 <section data-tab="peers">
   <div class="view-heading">
@@ -574,6 +609,7 @@
 <script nonce="{{.Nonce}}">{{.DefaultsJS}}</script>
 <script nonce="{{.Nonce}}">{{.NewIfaceJS}}</script>
 <script nonce="{{.Nonce}}">{{.ManageJS}}</script>
+<script nonce="{{.Nonce}}">{{.UpdateJS}}</script>
 {{end}}
 <script nonce="{{.Nonce}}">bootConsole();</script>
     </div>
