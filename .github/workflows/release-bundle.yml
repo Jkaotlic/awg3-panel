@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test release downloader
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea bash -c 'set -e; touch /run/awg3panel-disposable-test; for f in install.sh deploy/*.sh deploy/tests/*.sh; do bash -n "$f"; done; bash deploy/tests/installer.sh; bash deploy/tests/publish.sh'
+          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f bash -c 'set -e; touch /run/awg3panel-disposable-test; for f in install.sh deploy/*.sh deploy/tests/*.sh; do bash -n "$f"; done; bash deploy/tests/installer.sh; bash deploy/tests/publish.sh'
       - name: Determine bundle version
         id: meta
         shell: bash
@@ -38,7 +38,7 @@ jobs:
         run: docker build --build-arg VERSION="${{ steps.meta.outputs.version }}" -f deploy/Dockerfile.build --target artifact --output type=local,dest=dist .
       - name: Full and readonly race tests
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea bash -c 'set -ex; go test -race ./... -count=1; go test -race -tags readonly ./... -count=1'
+          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f bash -c 'set -ex; go test -race ./... -count=1; go test -race -tags readonly ./... -count=1'
       - name: Test the Keenetic management bridge
         run: python3 -B deploy/tests/test_keenetic_tune_bridge.py
       - name: Test web console logic
